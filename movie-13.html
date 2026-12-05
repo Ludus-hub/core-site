@@ -2447,6 +2447,13 @@ const videoEl = document.getElementById('movie-player');
 
         (async () => {
             try {
+                // Google Sites loads this page through srcdoc. That sandbox cannot
+                // register Conduit's service worker, so skip proxy startup there
+                // and leave only direct movie servers available.
+                const googleSitesSrcdoc = location.protocol === 'about:' && location.href.startsWith('about:srcdoc');
+                if (googleSitesSrcdoc) {
+                    throw new Error('Google Sites sandbox cannot run Conduit. Proxy-only servers were not started.');
+                }
                 if (typeof $scramjetLoadController !== 'function') {
                     throw new Error('Core bundle not loaded — check /p/scram/ deployment.');
                 }
