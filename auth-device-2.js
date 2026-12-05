@@ -54,33 +54,65 @@ const claimGoogleSitesDevice = async (user) => {
         return { allowed: true };
     });
 };
-window.authorizeGoogleSitesDevice = async () => {
+const showDeviceAuthModal = (message = "") => {
+    const modal = document.getElementById("authModal");
+    const title = document.getElementById("authTitle");
+    const submit = document.getElementById("authActionBtn");
+    const toggle = document.getElementById("toggleAuthMode")?.parentElement;
+    const google = document.getElementById("googleSignInBtn");
+    const divider = google?.previousElementSibling;
+    const error = document.getElementById("authError");
+    if (title) title.textContent = "Authorize this device";
+    if (submit) { submit.textContent = "Authorize this device"; submit.disabled = false; }
+    if (toggle) toggle.style.display = "none";
+    if (google) google.style.display = "none";
+    if (divider) divider.style.display = "none";
+    if (error) {
+        error.textContent = message;
+        error.style.color = "#ff9f43";
+        error.style.display = message ? "block" : "none";
+    }
+    if (modal) modal.style.display = "flex";
+    document.getElementById("emailInput")?.focus();
+};
+
+window.authorizeGoogleSitesDevice = () => {
+    if (DEVICE_BUILD) showDeviceAuthModal();
+};
+
+window.submitGoogleSitesDeviceAuthorization = async () => {
     if (!DEVICE_BUILD) return;
-    const email = window.prompt("Enter the Firebase email for this one-time device authorization:");
-    if (!email) return;
-    const password = window.prompt("Enter the Firebase password. It is used only for this one-time sign-in and is never saved in this page.");
-    if (!password) return;
-    const button = document.getElementById("googleDeviceAuthorizeBtn");
-    if (button) { button.disabled = true; button.textContent = "Authorizing…"; }
+    const emailInput = document.getElementById("emailInput");
+    const passwordInput = document.getElementById("passwordInput");
+    const error = document.getElementById("authError");
+    const submit = document.getElementById("authActionBtn");
+    const email = emailInput?.value.trim();
+    const password = passwordInput?.value;
+    if (!email || !password) {
+        if (error) { error.textContent = "Enter your Firebase email and password to authorize this browser."; error.style.color = "#ff4a4a"; error.style.display = "block"; }
+        return;
+    }
+    if (error) error.style.display = "none";
+    if (submit) { submit.disabled = true; submit.textContent = "Authorizing…"; }
     sessionStorage.setItem(DEVICE_AUTHORIZING_KEY, "true");
     try {
         await authPersistenceReady;
-        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const credential = await signInWithEmailAndPassword(auth, email, password);
         const result = await claimGoogleSitesDevice(credential.user);
         if (result.allowed !== true) {
             await signOut(auth);
             throw new Error(result.message || "This device could not be authorized.");
         }
         sessionStorage.removeItem(DEVICE_AUTHORIZING_KEY);
-        alert("This browser is now the authorized Google Sites device. Future visits will load your cloud saves automatically.");
-        window.location.reload();
-    } catch (error) {
+        if (passwordInput) passwordInput.value = "";
+        if (error) { error.textContent = "Device authorized. Loading your cloud saves…"; error.style.color = "#92fe9d"; error.style.display = "block"; }
+        window.setTimeout(() => window.location.reload(), 350);
+    } catch (cause) {
         sessionStorage.removeItem(DEVICE_AUTHORIZING_KEY);
-        alert(error?.message?.replace("Firebase: ", "") || "Device authorization failed.");
-        if (button) { button.disabled = false; button.textContent = "Authorize this device"; }
+        if (error) { error.textContent = cause?.message?.replace("Firebase: ", "") || "Device authorization failed."; error.style.color = "#ff4a4a"; error.style.display = "block"; }
+        if (submit) { submit.disabled = false; submit.textContent = "Authorize this device"; }
     }
 };
-
 // A browser profile keeps the same identifier across tabs, while a different
 // browser or browser profile gets a different one. Firestore stores the lock,
 // which keeps this feature on Firebase's no-cost plan.
@@ -240,6 +272,10 @@ if (toggleAuthModeBtn) {
 // 6. Handle the Submit Button
 if (authActionBtn) {
     authActionBtn.addEventListener('click', () => {
+        if (DEVICE_BUILD) {
+            window.submitGoogleSitesDeviceAuthorization();
+            return;
+        }
         const email = emailInput.value;
         const password = passwordInput.value;
         authError.style.display = 'none';
@@ -969,7 +1005,7 @@ onAuthStateChanged(auth, async (user) => {
             catch (error) { console.warn("Could not verify Google Sites device authorization:", error.code || error.message); }
             if (!deviceAllowed) {
                 await signOut(auth);
-                alert("This Firebase account is not authorized on this browser. Use the one-time authorization button on the approved device.");
+                showDeviceAuthModal("This Firebase account is already authorized on a different browser.");
                 return;
             }
         }
