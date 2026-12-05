@@ -30,6 +30,17 @@ const DEVICE_AUTHORIZING_KEY = "ludus_google_device_authorizing";
 const authPersistenceReady = DEVICE_BUILD
     ? setPersistence(auth, browserLocalPersistence).catch((error) => console.warn("Could not set local Firebase persistence:", error.code || error.message))
     : Promise.resolve();
+const GOOGLE_DEVICE_WINDOW_NAME_KEY = "__ludus_google_device_id=";
+// Google full-page embeds can clear Web Storage on reload, but window.name is
+// retained by the same embedded browsing context. Do not overwrite any host value.
+const getGoogleSitesDeviceId = () => {
+    const current = String(window.name || "");
+    const match = current.match(/(?:^|\|)__ludus_google_device_id=([a-z0-9-]+)/i);
+    if (match) return match[1];
+    const id = crypto.randomUUID();
+    window.name = current ? `${current}|${GOOGLE_DEVICE_WINDOW_NAME_KEY}${id}` : `${GOOGLE_DEVICE_WINDOW_NAME_KEY}${id}`;
+    return id;
+};
 const deviceLockRef = (uid) => doc(db, "premiumSessions", uid);
 const readDeviceLock = async (uid) => {
     const snapshot = await getDoc(deviceLockRef(uid));
@@ -37,18 +48,18 @@ const readDeviceLock = async (uid) => {
 };
 const deviceMatchesLock = async (user) => {
     const lock = await readDeviceLock(user.uid);
-    return Boolean(lock && lock.browserId === getPremiumBrowserId());
+    return Boolean(lock && lock.browserId === getGoogleSitesDeviceId());
 };
-const claimGoogleSitesDevice = async (user) => {
-    const browserId = getPremiumBrowserId();
+const claimGoogleSitesDevice = async (user, { replaceExisting = false } = {}) => {
+    const browserId = getGoogleSitesDeviceId();
     return runTransaction(db, async (transaction) => {
         const lockRef = deviceLockRef(user.uid);
         const current = (await transaction.get(lockRef)).data();
         const lock = current?.[DEVICE_LOCK_FIELD];
-        if (lock && lock.browserId !== browserId) {
+        if (lock && lock.browserId !== browserId && !replaceExisting) {
             return { allowed: false, message: "This account is already authorized for a different device." };
         }
-        if (!lock) transaction.set(lockRef, {
+        if (!lock || replaceExisting) transaction.set(lockRef, {
             [DEVICE_LOCK_FIELD]: { browserId, build: "google-sites", lockedAt: serverTimestamp() }
         }, { merge: true });
         return { allowed: true };
@@ -76,11 +87,14 @@ const showDeviceAuthModal = (message = "") => {
     document.getElementById("emailInput")?.focus();
 };
 
+window.resetGoogleSitesDeviceAuthorization = () => {
+    if (DEVICE_BUILD) window.submitGoogleSitesDeviceAuthorization({ replaceExisting: true });
+};
 window.authorizeGoogleSitesDevice = () => {
     if (DEVICE_BUILD) showDeviceAuthModal();
 };
 
-window.submitGoogleSitesDeviceAuthorization = async () => {
+window.submitGoogleSitesDeviceAuthorization = async ({ replaceExisting = false } = {}) => {
     if (!DEVICE_BUILD) return;
     const emailInput = document.getElementById("emailInput");
     const passwordInput = document.getElementById("passwordInput");
@@ -98,19 +112,24 @@ window.submitGoogleSitesDeviceAuthorization = async () => {
     try {
         await authPersistenceReady;
         const credential = await signInWithEmailAndPassword(auth, email, password);
-        const result = await claimGoogleSitesDevice(credential.user);
+        const result = await claimGoogleSitesDevice(credential.user, { replaceExisting });
         if (result.allowed !== true) {
             await signOut(auth);
             throw new Error(result.message || "This device could not be authorized.");
         }
+        // Do not reload: Google full-page embeds may blank themselves on reload.
+        // Re-sign-in triggers the regular cloud-load handler after the lock exists.
         sessionStorage.removeItem(DEVICE_AUTHORIZING_KEY);
+        await signOut(auth);
+        await signInWithEmailAndPassword(auth, email, password);
         if (passwordInput) passwordInput.value = "";
-        if (error) { error.textContent = "Device authorized. Loading your cloud saves…"; error.style.color = "#92fe9d"; error.style.display = "block"; }
-        window.setTimeout(() => window.location.reload(), 350);
+        document.getElementById("authModal").style.display = "none";
     } catch (cause) {
         sessionStorage.removeItem(DEVICE_AUTHORIZING_KEY);
         if (error) { error.textContent = cause?.message?.replace("Firebase: ", "") || "Device authorization failed."; error.style.color = "#ff4a4a"; error.style.display = "block"; }
         if (submit) { submit.disabled = false; submit.textContent = "Authorize this device"; }
+        const reset = document.getElementById("googleDeviceResetBtn");
+        if (reset) reset.style.display = /already authorized for a different device/i.test(error?.message || "") ? "block" : "none";
     }
 };
 // A browser profile keeps the same identifier across tabs, while a different
