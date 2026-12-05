@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    match /premiumSessions/{userId} {
+      // A Google Sites device lock can be created once, but its browser ID can
+      // never be replaced or deleted. Other session fields remain available to
+      // the signed-in account for the normal Premium lease.
+      function ownsAccount() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+      function preservesDeviceLock() {
+        return !('googleSitesDeviceLock' in resource.data)
+          || (('googleSitesDeviceLock' in request.resource.data)
+              && request.resource.data.googleSitesDeviceLock == resource.data.googleSitesDeviceLock);
+      }
+      allow read: if ownsAccount();
+      allow create: if ownsAccount();
+      allow update: if ownsAccount() && preservesDeviceLock();
+      allow delete: if ownsAccount() && !('googleSitesDeviceLock' in resource.data);
+    }
+  }
+}
