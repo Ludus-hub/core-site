@@ -1,140 +1,8 @@
-// ── Google Sites save-restore guard ─────────────────────────────────────────
-// Google Sites clears localStorage when its outer page reloads. To survive
-// this, importSave() stashes the raw backup JSON in sessionStorage before
-// triggering the reload. Re-apply the local portion immediately, then let
-// auth.js restore IndexedDB once its backup helpers are ready.
-(function () {
-    var raw = sessionStorage.getItem('ludus_pending_restore');
-    if (!raw) return;
-    var backup;
-    try {
-        backup = JSON.parse(raw);
-        if (backup && backup.storage && typeof backup.storage === 'object') {
-            // Version 2 backups place web storage under storage.local. Older
-            // exports used storage directly, so retain compatibility with both.
-            var local = backup.storage.local || backup.storage;
-            var keys = Object.keys(local);
-            keys.forEach(function (k) {
-                try {
-                    var v = local[k];
-                    localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
-                } catch (e) { /* quota / security — skip silently */ }
-            });
-            console.log('[Ludus] Session restore applied (' + keys.length + ' localStorage keys restored).');
-        }
-    } catch (err) {
-        console.warn('[Ludus] Session restore failed to parse backup:', err);
-    }
-
-    // A complete restore includes IndexedDB, which cannot be done until the
-    // module that owns restoreLudusBackup has loaded. Keep the backup until
-    // that succeeds, rather than losing game progress on a Google Sites reload.
-    window.consumePendingLudusRestore = async function () {
-        if (!backup || typeof window.restoreLudusBackup !== 'function') return false;
-        try {
-            await window.restoreLudusBackup(backup, false, true);
-            sessionStorage.removeItem('ludus_pending_restore');
-            if (typeof window.renderGamesGrid === 'function') window.renderGamesGrid();
-            console.log('[Ludus] Complete pending restore applied.');
-            return true;
-        } catch (err) {
-            console.warn('[Ludus] Complete pending restore failed:', err);
-            return false;
-        }
-    };
-
-    window.addEventListener('ludus:backup-tools-ready', function () {
-        window.consumePendingLudusRestore?.();
-    }, { once: true });
-})();
-
-// ── In-app dialogs ──────────────────────────────────────────────────────────
-// Google Sites often suppresses native browser dialogs from embedded content.
-// Keep alerts inside the app instead, while exposing promise-based confirm and
-// prompt APIs for flows that need an actual user response.
-(function () {
-    let closeActiveDialog = null;
-    function createDialog(kind, message, options = {}) {
-        return new Promise(resolve => {
-            const previous = document.getElementById('ludusAppDialog');
-            if (previous && closeActiveDialog) closeActiveDialog(kind === 'prompt' ? null : false);
-
-            const overlay = document.createElement('div');
-            overlay.id = 'ludusAppDialog';
-            Object.assign(overlay.style, {
-                position: 'fixed', inset: '0', zIndex: '1000020', display: 'flex',
-                alignItems: 'center', justifyContent: 'center', padding: '20px',
-                background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(5px)'
-            });
-            const dialog = document.createElement('div');
-            Object.assign(dialog.style, {
-                width: 'min(420px, 100%)', borderRadius: '16px', padding: '24px',
-                color: '#fff', background: '#171717', border: '1px solid rgba(255,255,255,0.16)',
-                boxShadow: '0 20px 60px rgba(0,0,0,0.65)', fontFamily: 'Inter, system-ui, sans-serif'
-            });
-            const heading = document.createElement('div');
-            heading.textContent = options.title || (kind === 'error' ? 'Something went wrong' : 'Math Master');
-            heading.style.cssText = 'font-weight:700;font-size:16px;margin-bottom:12px;';
-            const body = document.createElement('div');
-            body.textContent = String(message == null ? '' : message);
-            body.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;color:rgba(255,255,255,.8);line-height:1.5;font-size:14px;';
-            const actions = document.createElement('div');
-            actions.style.cssText = 'display:flex;gap:10px;margin-top:20px;justify-content:flex-end;';
-            const close = value => {
-                overlay.remove();
-                if (closeActiveDialog === close) closeActiveDialog = null;
-                resolve(value);
-            };
-            closeActiveDialog = close;
-            const button = (label, primary, value) => {
-                const element = document.createElement('button');
-                element.type = 'button';
-                element.textContent = label;
-                element.onclick = () => close(value);
-                element.style.cssText = `padding:10px 16px;border:0;border-radius:9px;cursor:pointer;font-weight:700;${primary ? 'background:#00c9ff;color:#031419;' : 'background:rgba(255,255,255,.1);color:#fff;'}`;
-                actions.appendChild(element);
-                return element;
-            };
-
-            let primary;
-            let input = null;
-            if (kind === 'confirm') {
-                button(options.cancelLabel || 'Cancel', false, false);
-                primary = button(options.confirmLabel || 'Continue', true, true);
-            } else if (kind === 'prompt') {
-                input = document.createElement('input');
-                input.type = 'text';
-                input.value = options.defaultValue || '';
-                input.style.cssText = 'box-sizing:border-box;width:100%;margin-top:16px;padding:10px;border-radius:9px;border:1px solid rgba(255,255,255,.2);background:#0d0d0d;color:#fff;';
-                button(options.cancelLabel || 'Cancel', false, null);
-                primary = button(options.confirmLabel || 'Continue', true, input.value);
-                primary.onclick = () => close(input.value);
-                input.addEventListener('keydown', event => { if (event.key === 'Enter') close(input.value); });
-                setTimeout(() => input.focus(), 0);
-            } else {
-                primary = button('OK', true, true);
-            }
-            dialog.append(heading, body);
-            if (input) dialog.appendChild(input);
-            dialog.appendChild(actions);
-            overlay.appendChild(dialog);
-            overlay.addEventListener('click', event => { if (event.target === overlay && kind !== 'confirm') close(kind === 'prompt' ? null : true); });
-            document.body.appendChild(overlay);
-            if (kind !== 'prompt') setTimeout(() => primary.focus(), 0);
-        });
-    }
-
-    window.LudusDialog = {
-        alert(message, options) { return createDialog('alert', message, options); },
-        error(message, options) { return createDialog('error', message, options); },
-        confirm(message, options) { return createDialog('confirm', message, options); },
-        prompt(message, options) { return createDialog('prompt', message, options); }
-    };
-
-    // Existing inline code and external site code can continue calling alert;
-    // it is now rendered by the app instead of the browser.
-    window.alert = function (message) { window.LudusDialog.alert(message); };
-})();
+// Capture the native window.open reference before any sandboxed iframe
+// (which has allow-scripts + allow-same-origin) can escape and overwrite it.
+// NOTE: Do NOT use .bind() here — pre-bound wrappers break Chromium's user-gesture
+// popup trust check. Use .call(window, ...) at the call site instead.
+const _nativeOpen = window.open;
 
 (function() {
     const consoleOutput = document.getElementById('console-output');
@@ -251,69 +119,70 @@
     };
 })();
 
+// Register the proxy worker from the main app before apps need it.
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(err => console.warn('Proxy service worker unavailable:', err)));
+}
+
 // === GLOBAL VARIABLES (Hoisted to prevent crashes) ===
 let currentSrc = ""; // MUST be defined before UI tries to render!
 const frame = document.getElementById("gameFrame");
 const viewer = document.getElementById("viewer");
 const grid = document.getElementById("gameGrid");
 
-// Games run in an opaque-origin sandbox. Do not add allow-same-origin: a game
-// injected through srcdoc would otherwise share this app's origin and could
-// remove its own sandbox. Popups, downloads, browser modals, fullscreen, and
-// top-level navigation are intentionally not permitted.
-const GAME_SANDBOX = 'allow-scripts allow-pointer-lock';
+// Games are isolated from the Ludus page: no popups, top-level navigation, or
+// access to parent controls.  Same-origin is deliberately retained so local
+// games can keep their existing save data; removing it makes localStorage and
+// many game engines fail entirely.
+const GAME_SANDBOX = "allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-modals allow-downloads";
 
-// Sandbox for non-game app iframes (calc, music, movies, files, version runner).
-// Same base tokens as GAME_SANDBOX; pointer-lock is included so any app that
-// embeds a canvas-based tool still works.
-const APP_SANDBOX = 'allow-scripts allow-same-origin allow-popups allow-forms allow-modals allow-downloads allow-pointer-lock';
-
-// The proxy app (Scramjet) opens URLs in-place and may need to push history
-// entries in its own frame; allow-top-navigation-by-user-activation covers
-// that without granting unrestricted top-level navigation.
-const PROXY_SANDBOX = 'allow-scripts allow-same-origin allow-popups allow-forms allow-modals allow-downloads allow-pointer-lock allow-top-navigation-by-user-activation';
+function _isSocialEmbed(url) {
+    if (!url) return false;
+    const localSocialApps = new Set(['yt.html', 'tiky.html', 'insta.html']);
+    if (localSocialApps.has(String(url).replace(/^\.\//, '').toLowerCase())) return true;
+    try {
+        const h = new URL(url, window.location.href).hostname.replace(/^www\./, '');
+        return h === 'tiktok.com' || h === 'youtube.com' || h === 'youtu.be' || h === 'instagram.com';
+    } catch(e) { return false; }
+}
 
 // === PREMIUM & DEV UI CONTROL ===
 
 window.checkDevAndPremiumUI = function() {
-    const isDeveloper = sessionStorage.getItem("mathmaster_dev_unlocked") === "true";
-    // Developers are exempt from the premium/browser entitlement gate.
-    const isPremium = localStorage.getItem("mathmaster_premium") === "true" || isDeveloper;
+    const isPremium = localStorage.getItem("mathmaster_premium") === "true";
     // This value is set by auth.js only after the signed-in user's Firestore
     // profile confirms isDev === true. The code app uses the same flag.
-    const isDev = isDeveloper;
-    
-    const premiumBanner = document.getElementById('premiumUpgradeBanner');
-    const devAppBtn = document.getElementById('devControlsBtn'); // The 'app-files' dock button
-    
-    // 1. Handle Premium Banner
-    if (premiumBanner) {
-        premiumBanner.style.display = isPremium ? 'none' : 'flex';
-    }
+    const isDev = sessionStorage.getItem("mathmaster_dev_unlocked") === "true";
 
-    // 2. Handle Dev Controls App
+    const devAppBtn = document.getElementById('devControlsBtn'); // The 'app-files' dock button
+    const proxyAppBtn = document.getElementById('proxyBtn');
+    const chatbotAppBtn = document.getElementById('chatbotBtn');
+
+    // 1. Handle Dev Controls App
     if (devAppBtn) {
         // Unhide the dock button if they are a developer
         devAppBtn.style.display = isDev ? 'flex' : 'none';
-    } else {
+    }
+    const devConsole = document.getElementById('global-dev-console');
+    if (devConsole && !isDev) devConsole.style.display = 'none';
+    if (!devAppBtn) {
         // If this fires, '#devControlsBtn' doesn't exist in the DOM yet (or the id
         // in the HTML doesn't match) — the isDev flag can be perfectly correct and
         // the button will still never appear. Check the actual id on the dock button.
         console.warn("checkDevAndPremiumUI: no element with id 'devControlsBtn' found — dev controls button can't be shown/hidden.");
     }
-};
 
-window.showPremiumBanner = function() {
-    const banner = document.getElementById('premiumUpgradeBanner');
-    if (banner) {
-        banner.style.display = 'flex';
-        banner.animate([
-            { transform: 'translateX(-50%)' },
-            { transform: 'translateX(calc(-50% - 10px))' },
-            { transform: 'translateX(calc(-50% + 10px))' },
-            { transform: 'translateX(-50%)' }
-        ], { duration: 300, iterations: 1 });
-    }
+    // 2. Handle Premium Apps (Proxy / Chatbot) — same hidden-unless-unlocked
+    // treatment as Dev Controls above, so non-premium users never see them.
+    if (proxyAppBtn) proxyAppBtn.style.display = isPremium ? 'flex' : 'none';
+    if (chatbotAppBtn) chatbotAppBtn.style.display = isPremium ? 'flex' : 'none';
+
+    // 3. Home page: devs see the Time Machine; everyone else sees the
+    //    Unblocked Domains list in that same spot.
+    const timeMachineWidget = document.getElementById('timeMachineWidget');
+    const homeDomainsWidget = document.getElementById('homeDomainsWidget');
+    if (timeMachineWidget) timeMachineWidget.style.display = isDev ? '' : 'none';
+    if (homeDomainsWidget) homeDomainsWidget.style.display = isDev ? 'none' : '';
 };
 
 // --- NEW ROUTING LOGIC ---
@@ -332,12 +201,6 @@ window.handlePremiumUpgradeClick = function() {
         const authModal = document.getElementById('authModal');
         if (authModal) authModal.style.display = 'flex';
     }
-};
-
-// I noticed your HTML calls closePremiumBanner() on the 'X' button, but the function was missing!
-window.closePremiumBanner = function() {
-    const banner = document.getElementById('premiumUpgradeBanner');
-    if (banner) banner.style.display = 'none';
 };
 
 window.completeSignup = function() {
@@ -373,7 +236,7 @@ window.openPremiumApp = function(appId, btnElement) {
     const isPremium = localStorage.getItem('mathmaster_premium') === 'true';
     
     if (!isPremium) {
-        // If not premium, trigger the sign-up/payment routing instead of just shaking the banner
+        // If not premium, trigger the sign-up/payment routing
         handlePremiumUpgradeClick();
         return;
     }
@@ -388,18 +251,28 @@ document.addEventListener('DOMContentLoaded', window.checkDevAndPremiumUI);
 // === Unified Settings & Canvas System ===
 let viewerControlsConfig = JSON.parse(localStorage.getItem('mathmaster_controls')) || [
     { id: 'dashboard', label: '← Dashboard', action: 'goHome()', key: 'h' },
-    { id: 'reload', label: 'Reload', action: 'reloadGame()', key: 'r' }
+    { id: 'reload', label: 'Reload', action: 'reloadGame()', key: 'r' },
+    { id: 'fullscreen', label: 'Fullscreen', action: 'toggleFullscreen()', key: 'f' },
+    { id: 'newtab', label: 'Open New Tab', action: 'openInNewTab()', key: 'n' }
 ];
 
 let viewerControlsVisibility = JSON.parse(localStorage.getItem('mathmaster_controls_vis')) || {
-    'dashboard': true, 'reload': true
+    'dashboard': true, 'reload': true, 'fullscreen': true, 'newtab': true
 };
 
-// Remove controls saved by earlier versions as well as the defaults above.
-// The game viewer is intentionally single-tab and cannot enter fullscreen.
-const REMOVED_VIEWER_CONTROL_IDS = new Set(['fullscreen', 'newtab']);
-viewerControlsConfig = viewerControlsConfig.filter(ctrl => !REMOVED_VIEWER_CONTROL_IDS.has(ctrl.id));
-REMOVED_VIEWER_CONTROL_IDS.forEach(id => delete viewerControlsVisibility[id]);
+// These are core viewer actions, not optional extras. Older saved settings may
+// have hidden or removed them, which left players without a way to fill the
+// screen or open a game directly.
+const REQUIRED_VIEWER_CONTROLS = [
+    { id: 'fullscreen', label: 'Fullscreen', action: 'toggleFullscreen()', key: 'f' },
+    { id: 'newtab', label: 'Open New Tab', action: 'openInNewTab()', key: 'n' }
+];
+REQUIRED_VIEWER_CONTROLS.forEach(required => {
+    const existing = viewerControlsConfig.find(control => control.id === required.id);
+    if (existing) Object.assign(existing, required);
+    else viewerControlsConfig.push(required);
+    viewerControlsVisibility[required.id] = true;
+});
 localStorage.setItem('mathmaster_controls', JSON.stringify(viewerControlsConfig));
 localStorage.setItem('mathmaster_controls_vis', JSON.stringify(viewerControlsVisibility));
 
@@ -444,7 +317,7 @@ const _VIEWER_ICONS = {
 };
 
 // These button ids go in the top-bar (quickControlsContainer); all others go in the dropdown
-const _QUICK_CTRL_IDS = ['dashboard'];
+const _QUICK_CTRL_IDS = ['dashboard', 'fullscreen'];
 
 function _makeViewerBtn(ctrl, index, isFav) {
     const btn = document.createElement('button');
@@ -589,13 +462,11 @@ renderViewerButtons();
 
 async function exportSave() {
     if (typeof window.createLudusBackup !== "function") {
-        await window.LudusDialog.alert("Save tools are still loading. Please try again in a moment.");
+        alert("Save tools are still loading. Please try again in a moment.");
         return;
     }
 
     try {
-        // Cloud Save and Export intentionally call the same serializer. This
-        // makes every exported JSON file directly importable as a cloud save.
         const saveData = await window.createLudusBackup(false);
         const blob = new Blob([JSON.stringify(saveData, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
@@ -606,255 +477,10 @@ async function exportSave() {
         a.click();
         setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 0);
     } catch (error) {
-        console.error("Could not create complete backup:", error);
-        await window.LudusDialog.error("Could not create the full backup. Please try again.");
+        console.error("Could not create backup:", error);
+        alert("Could not create the backup. Please try again.");
     }
 }
-
-// ── Local save-folder sync ─────────────────────────────────────────────────
-// Mirrors the music app's folder approach: the user grants a directory once,
-// then the app can read/write a normal JSON backup there without an account.
-const LUDUS_LOCAL_SYNC_DB = 'LudusLocalSaveSync';
-const LUDUS_LOCAL_SYNC_STORE = 'handles';
-const LUDUS_LOCAL_SYNC_KEY = 'save-folder';
-const LUDUS_LOCAL_SYNC_FILE = 'ludus-save.json';
-
-function openLocalSaveSyncDb() {
-    return new Promise((resolve, reject) => {
-        const request = indexedDB.open(LUDUS_LOCAL_SYNC_DB, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore(LUDUS_LOCAL_SYNC_STORE);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error || new Error('Could not open local sync storage.'));
-    });
-}
-
-async function readLocalSaveFolder() {
-    const db = await openLocalSaveSyncDb();
-    try {
-        return await new Promise((resolve, reject) => {
-            const request = db.transaction(LUDUS_LOCAL_SYNC_STORE, 'readonly').objectStore(LUDUS_LOCAL_SYNC_STORE).get(LUDUS_LOCAL_SYNC_KEY);
-            request.onsuccess = () => resolve(request.result || null);
-            request.onerror = () => reject(request.error);
-        });
-    } finally { db.close(); }
-}
-
-async function rememberLocalSaveFolder(handle) {
-    const db = await openLocalSaveSyncDb();
-    try {
-        await new Promise((resolve, reject) => {
-            const request = db.transaction(LUDUS_LOCAL_SYNC_STORE, 'readwrite').objectStore(LUDUS_LOCAL_SYNC_STORE).put(handle, LUDUS_LOCAL_SYNC_KEY);
-            request.onsuccess = () => resolve();
-            request.onerror = () => reject(request.error);
-        });
-    } finally { db.close(); }
-}
-
-async function requestLocalSaveFolder() {
-    if (!('showDirectoryPicker' in window)) {
-        throw new Error('Local folder sync needs Chrome or Edge on desktop. You can still use Export and Import.');
-    }
-    let handle = await readLocalSaveFolder().catch(() => null);
-    if (handle) {
-        try {
-            if (await handle.requestPermission({ mode: 'readwrite' }) === 'granted') return handle;
-        } catch (_) { /* a revoked or older handle gets reselected below */ }
-    }
-    handle = await window.showDirectoryPicker({ id: 'ludus-save-folder', mode: 'readwrite' });
-    await rememberLocalSaveFolder(handle);
-    return handle;
-}
-
-function setLocalSaveSyncStatus(message) {
-    const status = document.getElementById('localSaveSyncStatus');
-    if (status) status.textContent = message;
-}
-
-function formatLocalSyncTime(timestamp) {
-    return new Date(timestamp).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-async function restoreLocalFolderBackup(file) {
-    let backup;
-    try { backup = JSON.parse(await file.text()); }
-    catch { throw new Error('The existing ludus-save.json is not valid JSON. It was not changed.'); }
-    if (!backup?.storage?.local) throw new Error('The existing ludus-save.json is not a Ludus backup. It was not changed.');
-
-    if (!(await waitForBackupTools())) throw new Error('Save tools are still loading. Please try again in a moment.');
-    await window.restoreLudusBackup(backup, false, true);
-    await refreshLoadedContentAfterSaveImport();
-}
-
-window.syncSaveLocally = async function syncSaveLocally() {
-    const button = document.getElementById('localSaveSyncBtn');
-    if (button?.dataset.syncing === 'true') return;
-    if (typeof window.createLudusBackup !== 'function') {
-        await window.LudusDialog.alert('Save tools are still loading. Please try again in a moment.');
-        return;
-    }
-
-    try {
-        if (button) { button.dataset.syncing = 'true'; button.disabled = true; }
-        setLocalSaveSyncStatus('Opening local save folder…');
-        const folder = await requestLocalSaveFolder();
-        const fileHandle = await folder.getFileHandle(LUDUS_LOCAL_SYNC_FILE, { create: true });
-        const existing = await fileHandle.getFile();
-        const lastSync = Number(localStorage.getItem('ludus_local_save_sync_at') || 0);
-
-        // A file written by another browser/device is restored only after an
-        // explicit choice. This avoids a silent overwrite in either direction.
-        if (existing.size > 0 && existing.lastModified > lastSync + 1000) {
-            const restore = await window.LudusDialog.confirm(
-                `A newer local backup was found (${formatLocalSyncTime(existing.lastModified)}). Load it into this browser? Choosing Cancel keeps this browser's data and saves it to the folder instead.`,
-                { title: 'Local save found', confirmLabel: 'Load local save', cancelLabel: 'Keep this browser' }
-            );
-            if (restore) {
-                await restoreLocalFolderBackup(existing);
-                localStorage.setItem('ludus_local_save_sync_at', String(existing.lastModified));
-                setLocalSaveSyncStatus(`Loaded local save · ${formatLocalSyncTime(existing.lastModified)}`);
-                await window.LudusDialog.alert('Your local save was loaded and the active content was refreshed.', { title: 'Local sync complete' });
-                return;
-            }
-        }
-
-        const backup = await window.createLudusBackup(false);
-        backup.meta = { ...(backup.meta || {}), localSync: { file: LUDUS_LOCAL_SYNC_FILE, savedAt: new Date().toISOString() } };
-        const writable = await fileHandle.createWritable();
-        await writable.write(JSON.stringify(backup, null, 2));
-        await writable.close();
-        const savedFile = await fileHandle.getFile();
-        localStorage.setItem('ludus_local_save_sync_at', String(savedFile.lastModified));
-        setLocalSaveSyncStatus(`Saved locally · ${formatLocalSyncTime(savedFile.lastModified)}`);
-        await window.LudusDialog.alert('A complete Ludus backup was synced to your selected folder.', { title: 'Local sync complete' });
-    } catch (error) {
-        if (error?.name === 'AbortError') {
-            setLocalSaveSyncStatus('Local sync cancelled.');
-            return;
-        }
-        console.error('Local save sync failed:', error);
-        setLocalSaveSyncStatus('Local sync needs attention.');
-        await window.LudusDialog.error(error?.message || 'Could not sync the local save folder.', { title: 'Local sync failed' });
-    } finally {
-        if (button) { button.disabled = false; delete button.dataset.syncing; }
-    }
-};
-
-document.addEventListener('DOMContentLoaded', () => {
-    const lastSync = Number(localStorage.getItem('ludus_local_save_sync_at') || 0);
-    if (lastSync) setLocalSaveSyncStatus(`Last local sync · ${formatLocalSyncTime(lastSync)}`);
-});
-
-// ── zrok resolver pool ────────────────────────────────────────────────────
-// Every resolver request made through this helper includes zrok's documented
-// share-interstitial opt-out header. Browser security warnings/certificates are
-// deliberately left to the browser; this only keeps valid API requests from
-// being served the zrok HTML interstitial.
-const LUDUS_DEFAULT_RESOLVERS = (window.LUDUS_RESOLVER_URLS || [
-    'https://u6dhtt3vfobb.shares.zrok.io',
-    'https://recipe-robots-bowl-brick.trycloudflare.com',
-    'https://ncfz2uaj73u9.shares.zrok.io',
-    'https://a3zgc7ce703v.shares.zrok.io'
-]).map(url => String(url).replace(/\/resolve\/?$/, ''));
-const LUDUS_ZROK_HEADER = { skip_zrok_interstitial: 'true' };
-
-function normaliseResolverUrl(url) {
-    try {
-        const parsed = new URL(url);
-        return parsed.protocol === 'https:' ? parsed.origin : null;
-    } catch (_) { return null; }
-}
-
-window.setLudusResolverEndpoints = function setLudusResolverEndpoints(urls) {
-    const endpoints = [...new Set((Array.isArray(urls) ? urls : String(urls || '').split(','))
-        .map(normaliseResolverUrl).filter(Boolean))];
-    localStorage.setItem('ludus_resolver_endpoints', JSON.stringify(endpoints));
-    return endpoints;
-};
-
-window.getLudusResolverEndpoints = function getLudusResolverEndpoints() {
-    try {
-        const saved = JSON.parse(localStorage.getItem('ludus_resolver_endpoints') || '[]');
-        if (Array.isArray(saved) && saved.length) return saved.map(normaliseResolverUrl).filter(Boolean);
-    } catch (_) { /* use the current share below */ }
-    return LUDUS_DEFAULT_RESOLVERS;
-};
-
-window.findFastestLudusResolver = async function findFastestLudusResolver() {
-    const endpoints = window.getLudusResolverEndpoints();
-    const probes = endpoints.map(async endpoint => {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-        const started = performance.now();
-        try {
-            const response = await fetch(`${endpoint}/health`, { headers: LUDUS_ZROK_HEADER, signal: controller.signal, cache: 'no-store' });
-            if (!response.ok) throw new Error(`Health check returned ${response.status}`);
-            const payload = await response.json();
-            if (!payload?.ok) throw new Error('Health check was not accepted');
-            return { endpoint, latency: performance.now() - started };
-        } finally { clearTimeout(timeout); }
-    });
-    const results = await Promise.allSettled(probes);
-    const healthy = results.filter(result => result.status === 'fulfilled').map(result => result.value).sort((a, b) => a.latency - b.latency);
-    if (!healthy.length) throw new Error('No configured resolver is reachable.');
-    const selected = healthy[0].endpoint;
-    // Apps consume a complete resolver URL; this helper itself works with the
-    // origin because it calls several endpoints such as /health and /search.
-    localStorage.setItem('ludus_active_resolver', `${selected}/resolve`);
-    // The music/YouTube app can adopt this message without needing access to
-    // the parent page's storage. Existing versions simply ignore it safely.
-    ['musicFrame', 'youtubeFrame'].forEach(id => document.getElementById(id)?.contentWindow?.postMessage({
-        type: 'LUDUS_RESOLVER_POOL', endpoint: selected, endpoints: healthy.map(item => item.endpoint), headers: LUDUS_ZROK_HEADER
-    }, '*'));
-    return selected;
-};
-
-window.fetchLudusResolver = async function fetchLudusResolver(path, options = {}) {
-    const endpoint = await window.findFastestLudusResolver();
-    const headers = new Headers(options.headers || {});
-    Object.entries(LUDUS_ZROK_HEADER).forEach(([name, value]) => headers.set(name, value));
-    return fetch(`${endpoint}${path.startsWith('/') ? path : `/${path}`}`, { ...options, headers });
-};
-
-document.addEventListener('DOMContentLoaded', () => {
-    // Configure an app whenever its iframe finishes loading. The message is
-    // intentionally harmless for older app builds that do not consume it.
-    ['musicFrame', 'youtubeFrame'].forEach(id => document.getElementById(id)?.addEventListener('load', () => {
-        window.findFastestLudusResolver().catch(error => console.warn('Resolver pool is unavailable:', error.message));
-    }));
-});
-
-async function waitForBackupTools() {
-    if (typeof window.restoreLudusBackup === 'function') return true;
-    return new Promise(resolve => {
-        const timeout = setTimeout(() => resolve(false), 5000);
-        window.addEventListener('ludus:backup-tools-ready', () => {
-            clearTimeout(timeout);
-            resolve(typeof window.restoreLudusBackup === 'function');
-        }, { once: true });
-    });
-}
-
-async function refreshLoadedContentAfterSaveImport() {
-    if (typeof window.renderGamesGrid === 'function') window.renderGamesGrid();
-
-    // Reload the running game document, not the Google Sites host page.
-    const activeViewer = document.getElementById('viewer');
-    if (currentSrc && activeViewer?.style.display === 'flex') {
-        await loadGame(currentSrc);
-        return;
-    }
-
-    // If a built-in app (including Files) is currently open, reload just that
-    // iframe so it sees the restored IndexedDB and local storage immediately.
-    const activeFrame = document.querySelector('.app-section.active-section .app-frame');
-    if (!activeFrame || activeFrame.tagName !== 'IFRAME') return;
-    const source = activeFrame.getAttribute('data-src');
-    if (!source || source === 'about:blank') return;
-    activeFrame.removeAttribute('srcdoc');
-    activeFrame.src = 'about:blank';
-    requestAnimationFrame(() => { activeFrame.src = source; });
-}
-window.refreshLoadedContentAfterSaveImport = refreshLoadedContentAfterSaveImport;
 
 function importSave(event) {
     const file = event.target.files[0];
@@ -866,38 +492,23 @@ function importSave(event) {
             const data = JSON.parse(e.target.result);
             if (!data.storage) throw new Error("Invalid Backup Format");
 
-            const approved = await window.LudusDialog.confirm("This will restore your saved games and settings, then refresh the loaded content. Continue?", {
-                title: 'Import saved data', confirmLabel: 'Import'
-            });
-            if (approved) {
-                // Stash the full backup in sessionStorage *before* writing to
-                // localStorage and reloading. Google Sites wipes localStorage on
-                // reload; the guard at the top of this file reads sessionStorage on
-                // the very next execution and re-applies every key, so the restore
-                // always lands even on hostile hosting environments.
-                try { sessionStorage.setItem('ludus_pending_restore', JSON.stringify(data)); } catch (se) { /* storage full — continue without it */ }
-
-                if (await waitForBackupTools()) {
+            if (confirm("This will replace all of your saved games and settings, then reload. Continue?")) {
+                if (typeof window.restoreLudusBackup === "function") {
                     await window.restoreLudusBackup(data, false, true);
-                    // The restore has already landed in this page, so do not
-                    // reload the Google Sites container. Refresh only the
-                    // loaded game/app files and clear the recovery copy.
-                    sessionStorage.removeItem('ludus_pending_restore');
-                    await refreshLoadedContentAfterSaveImport();
-                    await window.LudusDialog.alert("Save loaded. The open game or app has been refreshed.", { title: 'Import complete' });
+                    alert("Restore successful! Reloading site...");
+                    window.location.reload();
                     return;
                 }
-                throw new Error("Save tools are still loading. Please try again in a moment.");
+                alert("Save tools are still loading. Please try again in a moment.");
             }
         } catch (err) {
-            await window.LudusDialog.error(err.message === 'Invalid Backup Format' ? "Error: Invalid .json backup file." : err.message || "Could not import this save file.", { title: 'Import failed' });
+            alert("Error: Invalid or unrecognised .json backup file.");
             console.error(err);
         }
     };
     reader.readAsText(file);
     event.target.value = '';
 }
-
 const searchBar = document.getElementById('spotlightSearch');
 const searchBtn = document.getElementById('searchBtn');
 const searchInput = document.getElementById('searchInput');
@@ -1134,22 +745,6 @@ function showTourStep(stepIndex) {
     }, 400); 
 }
 
-// ── Game-initiated exit (sandbox snippet → parent) ────────────────────────────
-// When a game file includes the Ludus sandbox snippet and the player clicks a
-// "Quit" or "Exit" button, the game calls LudusBridge.exit() which posts
-// { type: 'ludus:exit' } here. We call goHome() immediately so the iframe is
-// terminated without any delay.
-window.addEventListener('message', function (e) {
-    const gameFrame = document.getElementById('gameFrame');
-    if (!gameFrame || e.source !== gameFrame.contentWindow || !e.data) return;
-    if (e.data.type === 'ludus:exit') {
-        if (typeof goHome === 'function') goHome();
-    }
-    if (e.data.type === 'ludus:game-message') {
-        showSandboxedGameMessage(e.data.kind, e.data.message);
-    }
-});
-
 // Patch script injected before ytgame.js / PixiJS in srcdoc games.
 // Fixes: (1) /undefined/ in CDN fetch/XHR/script-tag paths, (2) WebGL crash via forceCanvas.
 const GAME_PATCH_SCRIPT = `<script>
@@ -1227,88 +822,6 @@ const GAME_PATCH_SCRIPT = `<script>
 })();
 <\/script>`;
 
-// Injected into every fetched game document. Browser alert/confirm/prompt
-// dialogs are disallowed by the strict sandbox, so relay them to the host UI
-// instead of silently losing them on hosts such as Google Sites.
-const GAME_SANDBOX_BRIDGE_SCRIPT = `<script>
-(function () {
-  function relay(kind, value) {
-    try {
-      parent.postMessage({ type: 'ludus:game-message', kind: kind,
-        message: String(value == null ? '' : value).slice(0, 4000) }, '*');
-    } catch (_) {}
-  }
-  window.alert = function (message) { relay('alert', message); };
-  // A cross-origin sandbox cannot synchronously receive a user's response from
-  // its parent. Return the safe default while still making the request visible.
-  window.confirm = function (message) { relay('confirm', message); return false; };
-  window.prompt = function (message) { relay('prompt', message); return null; };
-  window.addEventListener('error', function (event) {
-    relay('error', event.message || 'Game error');
-  });
-  window.addEventListener('unhandledrejection', function (event) {
-    relay('error', event.reason && event.reason.message ? event.reason.message : event.reason || 'Unhandled game error');
-  });
-})();
-<\/script>`;
-
-function prepareSandboxedGameHtml(html, url) {
-    let base = '';
-    try { base = new URL('.', url).href; } catch (_) {}
-    const injection = `${base ? `<base href="${base}">` : ''}${GAME_SANDBOX_BRIDGE_SCRIPT}`;
-    let output = String(html);
-
-    if (/<head[^>]*>/i.test(output)) {
-        output = output.replace(/(<head[^>]*>)/i, `$1${injection}`);
-    } else {
-        output = `<!doctype html><html><head><meta charset="utf-8">${injection}</head><body>${output}</body></html>`;
-    }
-    if (output.includes('ytgame.js') || /pixi/i.test(output)) {
-        output = output.replace(/(<head[^>]*>)/i, '$1' + GAME_PATCH_SCRIPT);
-    }
-    return output;
-}
-
-function showSandboxedGameMessage(kind, message) {
-    const previous = document.getElementById('ludusGameMessage');
-    if (previous) previous.remove();
-
-    const overlay = document.createElement('div');
-    overlay.id = 'ludusGameMessage';
-    Object.assign(overlay.style, {
-        position: 'fixed', inset: '0', zIndex: '1000020', display: 'flex',
-        alignItems: 'center', justifyContent: 'center', padding: '20px',
-        background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(5px)'
-    });
-    const dialog = document.createElement('div');
-    Object.assign(dialog.style, {
-        width: 'min(420px, 100%)', borderRadius: '16px', padding: '24px',
-        color: '#fff', background: '#171717', border: '1px solid rgba(255,255,255,0.16)',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.65)', fontFamily: 'Inter, system-ui, sans-serif'
-    });
-    const heading = document.createElement('div');
-    heading.textContent = kind === 'error' ? 'Game error' : 'Game message';
-    heading.style.cssText = 'font-weight:700;font-size:16px;margin-bottom:12px;';
-    const body = document.createElement('div');
-    body.textContent = message || '(No message provided)';
-    body.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;color:rgba(255,255,255,.8);line-height:1.5;font-size:14px;';
-    const note = document.createElement('div');
-    if (kind === 'confirm' || kind === 'prompt') {
-        note.textContent = 'This request was safely cancelled because games cannot control this app.';
-        note.style.cssText = 'margin-top:12px;color:rgba(255,255,255,.45);font-size:12px;line-height:1.45;';
-    }
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = 'OK';
-    close.onclick = () => overlay.remove();
-    close.style.cssText = 'margin-top:20px;width:100%;padding:10px;border:0;border-radius:9px;background:#00c9ff;color:#031419;font-weight:700;cursor:pointer;';
-    dialog.append(heading, body, note, close);
-    overlay.appendChild(dialog);
-    overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
-    document.body.appendChild(overlay);
-    close.focus();
-}
-
 // ── Content Warning System ─────────────────────────────────────────────────────
 const CONTENT_WARNINGS = (() => {
     const map = {};
@@ -1377,7 +890,13 @@ function loadGameSafe(p) {
     modal.style.display = 'flex';
 }
 
+// Bumped every time a game is opened or closed. Any async work started by an
+// earlier loadGame() checks this before touching the iframe, so closing a game
+// (or opening a different one) while a fetch is in flight can't resurrect it.
+let _loadToken = 0;
+
 async function loadGame(p) {
+    const token = ++_loadToken;
     currentSrc = p;
     // Save scroll position so we can restore it when returning to the game grid
     try { localStorage.setItem('mathmaster_scroll_pos', window.scrollY); } catch(e) {}
@@ -1392,127 +911,53 @@ async function loadGame(p) {
     if (recentlyPlayed.length > 50) recentlyPlayed.pop(); 
     localStorage.setItem('mathmaster_recent', JSON.stringify(recentlyPlayed));
 
-    // Enforce the same strict sandbox on every game, including yt.html. The
-    // attribute must be in place before src/srcdoc so the first navigation
-    // cannot briefly receive broader permissions.
-    frame.setAttribute('sandbox', GAME_SANDBOX);
-
-    // ── Offline cache integration ─────────────────────────────────────────────
-    // Priority matrix:
-    //   1. Cache-first ON  → try IndexedDB first, fall back to network
-    //   2. Network OK      → fetch normally; if auto-caching is on, save result
-    //   3. Network fails   → try IndexedDB as recovery fallback
-    //   4. Both fail       → show offline error card
-    const _offline = window.LudusOffline;
-    let usedSrcdoc = false;
-
-    if (_offline && _offline.isEnabled()) {
-        const cacheFirst = _offline.isCacheFirst();
-        const autoCaching = _offline.isAutoCaching();
-
-        // Find game name for labelling
-        const _gameEntry = (typeof games !== 'undefined')
-            ? games.find(g => g.path === p) : null;
-        const _gameName = _gameEntry ? _gameEntry.name : p.split('/').pop();
-
-        let html = null;
-
-        if (cacheFirst) {
-            // Try cache first
-            const cached = await _offline.load(p);
-            if (cached) html = cached.html;
-        }
-
-        if (!html) {
-            // Fetch from network
-            try {
-                const resp = await fetch(p);
-                if (resp.ok) {
-                    html = await resp.text();
-                    // Auto-cache if enabled
-                    if (autoCaching) {
-                        _offline.save(p, html, _gameName).catch(() => {});
-                    }
-                }
-            } catch(e) {
-                // Network failed — try cache as fallback even if cache-first was off
-                if (!cacheFirst) {
-                    const cached = await _offline.load(p);
-                    if (cached) html = cached.html;
-                }
-            }
-        }
-
-        if (html) {
-            frame.removeAttribute('src');
-            frame.srcdoc = prepareSandboxedGameHtml(html, p);
-            usedSrcdoc = true;
-        } else if (!navigator.onLine) {
-            // Show offline error card
-            frame.removeAttribute('src');
-            frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8">
-<style>*{box-sizing:border-box;margin:0;padding:0}
-body{background:#0a0a0a;color:white;font-family:Inter,system-ui,sans-serif;
-display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px;}
-.card{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);
-border-radius:20px;padding:32px;max-width:360px;}
-h2{color:#FFA500;font-size:20px;margin-bottom:10px;}
-p{color:rgba(255,255,255,0.6);font-size:14px;line-height:1.6;margin-bottom:18px;}
-.badge{display:inline-block;background:rgba(255,160,0,0.12);border:1px solid rgba(255,160,0,0.3);
-color:#FFA500;font-size:11px;font-weight:700;padding:4px 12px;border-radius:99px;
-letter-spacing:0.8px;text-transform:uppercase;margin-bottom:16px;}
-</style></head><body>
-<div class="card">
-<div class="badge">Offline</div>
-<h2>Game Not Cached</h2>
-<p>You're offline and this game hasn't been saved for offline play yet.<br><br>
-Open <strong>Settings → Offline Mode</strong> while connected to cache games for offline use.</p>
-</div></body></html>`;
-            usedSrcdoc = true;
-        }
+    // Apply sandbox to game frames; exempt social-media embeds that need full browser access.
+    if (_isSocialEmbed(p)) {
+        frame.removeAttribute('sandbox');
+    } else {
+        frame.setAttribute('sandbox', GAME_SANDBOX);
     }
 
-    // ── Normal (online, offline-mode off) path ────────────────────────────────
-    if (!usedSrcdoc) {
-        try {
-            const resp = await fetch(p);
-            if (resp.ok) {
-                const html = await resp.text();
+    // Attempt srcdoc injection for ytgame/Pixi games so patches run before those libs.
+    // Falls back to direct src= if the file can't be fetched (e.g. cross-origin blob URLs).
+    let usedSrcdoc = false;
+    try {
+        const resp = await fetch(p);
+        if (token !== _loadToken) return; // closed or replaced while fetching
+        if (resp.ok) {
+            let html = await resp.text();
+            if (token !== _loadToken) return; // closed or replaced while reading body
+            if (html.includes('ytgame.js') || html.includes('pixi') || html.includes('PIXI')) {
+                html = html.replace(/(<head[^>]*>)/i, '$1' + GAME_PATCH_SCRIPT);
                 frame.removeAttribute('src');
-                frame.srcdoc = prepareSandboxedGameHtml(html, p);
+                frame.srcdoc = html;
                 usedSrcdoc = true;
             }
-        } catch(e) { /* fetch failed — fall through to direct src */ }
-
-        if (!usedSrcdoc) {
-            frame.removeAttribute('srcdoc');
-            frame.src = p;
         }
+    } catch(e) { /* fetch failed — fall through to direct src */ }
+
+    if (token !== _loadToken) return; // closed or replaced while loading
+
+    if (!usedSrcdoc) {
+        frame.removeAttribute('srcdoc');
+        frame.src = p;
     }
 
-    renderViewerButtons();
-
-    // Start inactivity timer now that the game is running
-    if (window.LudusInactivity) window.LudusInactivity.start();
+    renderViewerButtons(); 
 }
 
 function goHome() {
-    if (document.fullscreenElement) document.exitFullscreen();
-
-    // ── Instant iframe teardown ──────────────────────────────────────────────
-    // Removing srcdoc first is essential — browsers give srcdoc priority over
-    // src, so setting src alone won't navigate away while srcdoc is present.
-    // Navigating to about:blank terminates ALL running JS, audio contexts,
-    // Web Workers, timers, and WebSockets inside the frame immediately.
-    frame.removeAttribute('srcdoc');
-    frame.src = 'about:blank';
-
+    _loadToken++; // cancel any loadGame() that is still fetching
+    // The Google Sites build uses a tab-filling fullscreen helper. Release it
+    // directly before checking native fullscreen, otherwise its overlay can
+    // remain above Home after a game is closed.
+    const tabFullscreen = window.__ludusTabFullscreen;
+    if (tabFullscreen?.element) tabFullscreen.exit();
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     viewer.style.display = "none";
     grid.style.display = "grid";
-
-    // Stop the inactivity timer — game is over
-    if (window.LudusInactivity) window.LudusInactivity.stop();
-
+    frame.removeAttribute('srcdoc');
+    frame.src = 'about:blank'; // Kill immediately — no background execution
     // Save once a player finishes a game instead of waiting for the next
     // minute-long background sync or an unreliable page-close event.
     window.saveDataToCloud?.(true);
@@ -1526,275 +971,11 @@ function goHome() {
     } catch(e) {}
 }
 
-// ── Inactivity Timer (LudusInactivity) ──────────────────────────────────────
-// Closes the active game/app if the user is idle for a configurable period.
-// Games that include the Ludus sandbox snippet automatically ping
-// 'ludus:activity' via postMessage on every interaction, so mouse/keyboard
-// events inside the iframe also reset the timer without any extra setup here.
-window.LudusInactivity = (function () {
-    var _idleTimer = null;
-    var _countdownTimer = null;
-    var _warnEl = null;
-    var _active = false;
-
-    /* ── config helpers ── */
-    function _cfg() {
-        var enabled = localStorage.getItem('ludus_inactivity_enabled') !== 'false';
-        var raw = parseInt(localStorage.getItem('ludus_inactivity_timeout') || '60', 10);
-        var timeout = (isNaN(raw) || raw < 5) ? 60 : raw;
-        var warn = localStorage.getItem('ludus_inactivity_warn') !== 'false';
-        return { enabled: enabled, timeout: timeout, warn: warn };
-    }
-
-    /* ── warning overlay ── */
-    function _ensureWarnEl() {
-        if (_warnEl) return _warnEl;
-        var el = document.createElement('div');
-        el.id = '_ludus_inact_warn';
-        el.style.cssText = [
-            'position:fixed;bottom:28px;left:50%;transform:translateX(-50%);',
-            'background:rgba(12,12,12,0.97);border:1px solid rgba(255,160,0,0.45);',
-            'border-radius:16px;padding:14px 18px;z-index:2147483645;',
-            'display:none;align-items:center;gap:14px;min-width:320px;',
-            'font-family:Inter,system-ui,sans-serif;backdrop-filter:blur(16px);',
-            'box-shadow:0 10px 40px rgba(0,0,0,0.75);'
-        ].join('');
-        el.innerHTML =
-            '<div style="width:36px;height:36px;border-radius:50%;flex-shrink:0;' +
-            'background:rgba(255,160,0,0.12);border:1px solid rgba(255,160,0,0.3);' +
-            'display:flex;align-items:center;justify-content:center;">' +
-            '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" ' +
-            'stroke="#FFA500" stroke-width="2" stroke-linecap="round">' +
-            '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>' +
-            '</svg></div>' +
-            '<div style="flex:1;min-width:0;">' +
-            '<div style="color:white;font-size:13px;font-weight:700;margin-bottom:2px;">Inactive</div>' +
-            '<div style="color:rgba(255,255,255,0.55);font-size:12px;">Closing game in ' +
-            '<span id="_ludus_inact_secs" style="color:#FFA500;font-weight:800;">10</span>s</div>' +
-            '</div>' +
-            '<button onclick="window.LudusInactivity.reset()" style="' +
-            'background:rgba(255,160,0,0.14);border:1px solid rgba(255,160,0,0.35);' +
-            'color:#FFA500;padding:8px 16px;border-radius:10px;cursor:pointer;' +
-            'font-size:12px;font-weight:700;white-space:nowrap;transition:background 0.2s;"' +
-            ' onmouseover="this.style.background=\'rgba(255,160,0,0.26)\'"' +
-            ' onmouseout="this.style.background=\'rgba(255,160,0,0.14)\'">Keep Playing</button>';
-        document.body.appendChild(el);
-        _warnEl = el;
-        return el;
-    }
-
-    function _showWarning(onExpire) {
-        var el = _ensureWarnEl();
-        el.style.display = 'flex';
-        var secs = 10;
-        var secsEl = document.getElementById('_ludus_inact_secs');
-        if (secsEl) secsEl.textContent = secs;
-        _countdownTimer = setInterval(function () {
-            secs--;
-            if (secsEl) secsEl.textContent = secs;
-            if (secs <= 0) {
-                clearInterval(_countdownTimer);
-                _countdownTimer = null;
-                _hideWarning();
-                onExpire();
-            }
-        }, 1000);
-    }
-
-    function _hideWarning() {
-        clearInterval(_countdownTimer);
-        _countdownTimer = null;
-        if (_warnEl) _warnEl.style.display = 'none';
-    }
-
-    /* ── timer scheduling ── */
-    function _schedule() {
-        clearTimeout(_idleTimer);
-        var c = _cfg();
-        var warnPad = c.warn ? 10000 : 0;
-        var delay = Math.max(c.timeout * 1000 - warnPad, 3000);
-        _idleTimer = setTimeout(function () {
-            if (!_active) return;
-            if (c.warn) {
-                _showWarning(function () { if (_active) { api.stop(); goHome(); } });
-            } else {
-                api.stop();
-                goHome();
-            }
-        }, delay);
-    }
-
-    /* ── public API ── */
-    var api = {
-        start: function () {
-            var c = _cfg();
-            if (!c.enabled) return;
-            _active = true;
-            _schedule();
-        },
-        stop: function () {
-            _active = false;
-            clearTimeout(_idleTimer);
-            _idleTimer = null;
-            _hideWarning();
-        },
-        reset: function () {
-            if (!_active) return;
-            _hideWarning();
-            _schedule();
-        }
-    };
-
-    // Reset on any parent-page interaction
-    ['mousemove', 'mousedown', 'keydown', 'touchstart', 'click', 'scroll']
-        .forEach(function (e) {
-            document.addEventListener(e, function () { api.reset(); }, { passive: true });
-        });
-
-    // Reset on activity pings from the game iframe (sandbox snippet)
-    window.addEventListener('message', function (e) {
-        if (e.data && e.data.type === 'ludus:activity') api.reset();
-    });
-
-    // If the page is hidden (user switched tabs) the game is still "running" —
-    // start the idle clock when visibility is lost, reset when it returns.
-    document.addEventListener('visibilitychange', function () {
-        if (document.hidden) { api.reset(); } else { api.reset(); }
-    });
-
-    return api;
-})();
-
-// ── Offline Cache (LudusOffline) ─────────────────────────────────────────────
-// Stores game HTML text in IndexedDB so specific games can run without a
-// network connection. Multi-file games (folder/index.html) are supported but
-// only the entry-point HTML is cached; their sub-assets still require a
-// network unless cached separately by the browser's HTTP cache.
-window.LudusOffline = (function () {
-    var DB_NAME = 'ludus_offline_db';
-    var DB_VER  = 1;
-    var STORE   = 'game_cache';
-    var _db = null;
-
-    function _open() {
-        if (_db) return Promise.resolve(_db);
-        return new Promise(function (res, rej) {
-            var req = indexedDB.open(DB_NAME, DB_VER);
-            req.onupgradeneeded = function (e) {
-                var db = e.target.result;
-                if (!db.objectStoreNames.contains(STORE)) {
-                    db.createObjectStore(STORE, { keyPath: 'path' });
-                }
-            };
-            req.onsuccess = function (e) { _db = e.target.result; res(_db); };
-            req.onerror   = function (e) { rej(e.target.error); };
-        });
-    }
-
-    var api = {
-        /** Save game HTML under the given path key. */
-        save: function (path, html, name) {
-            return _open().then(function (db) {
-                return new Promise(function (res, rej) {
-                    var tx = db.transaction(STORE, 'readwrite');
-                    tx.objectStore(STORE).put({
-                        path: path,
-                        html: html,
-                        name: name || path,
-                        cachedAt: Date.now(),
-                        size: html.length
-                    });
-                    tx.oncomplete = function () { res(true); };
-                    tx.onerror    = function (e) { rej(e.target.error); };
-                });
-            });
-        },
-
-        /** Load cached HTML for a path, or null if not cached. */
-        load: function (path) {
-            return _open().then(function (db) {
-                return new Promise(function (res) {
-                    var tx  = db.transaction(STORE, 'readonly');
-                    var req = tx.objectStore(STORE).get(path);
-                    req.onsuccess = function (e) { res(e.target.result || null); };
-                    req.onerror   = function () { res(null); };
-                });
-            }).catch(function () { return null; });
-        },
-
-        /** Delete a single cached entry. */
-        remove: function (path) {
-            return _open().then(function (db) {
-                return new Promise(function (res, rej) {
-                    var tx = db.transaction(STORE, 'readwrite');
-                    tx.objectStore(STORE).delete(path);
-                    tx.oncomplete = function () { res(true); };
-                    tx.onerror    = function (e) { rej(e.target.error); };
-                });
-            });
-        },
-
-        /** List all cached entry metadata (no html payload). */
-        list: function () {
-            return _open().then(function (db) {
-                return new Promise(function (res) {
-                    var tx  = db.transaction(STORE, 'readonly');
-                    var req = tx.objectStore(STORE).getAll();
-                    req.onsuccess = function (e) {
-                        res((e.target.result || []).map(function (r) {
-                            return { path: r.path, name: r.name, cachedAt: r.cachedAt, size: r.size };
-                        }));
-                    };
-                    req.onerror = function () { res([]); };
-                });
-            }).catch(function () { return []; });
-        },
-
-        /** Wipe every cached game. */
-        clearAll: function () {
-            return _open().then(function (db) {
-                return new Promise(function (res, rej) {
-                    var tx = db.transaction(STORE, 'readwrite');
-                    tx.objectStore(STORE).clear();
-                    tx.oncomplete = function () { res(true); };
-                    tx.onerror    = function (e) { rej(e.target.error); };
-                });
-            });
-        },
-
-        /** Fetch a game from the network and cache it. Returns {ok, error}. */
-        cacheFromNetwork: function (path, name) {
-            return fetch(path)
-                .then(function (r) {
-                    if (!r.ok) throw new Error('HTTP ' + r.status);
-                    return r.text();
-                })
-                .then(function (html) {
-                    return api.save(path, html, name).then(function () { return { ok: true }; });
-                })
-                .catch(function (e) { return { ok: false, error: e.message }; });
-        },
-
-        /** Config helpers */
-        isEnabled:      function () { return localStorage.getItem('ludus_offline_enabled') === 'true'; },
-        isCacheFirst:   function () { return localStorage.getItem('ludus_offline_cache_first') !== 'false'; },
-        isAutoCaching:  function () { return localStorage.getItem('ludus_offline_auto_cache') === 'true'; },
-        setEnabled:     function (v) { localStorage.setItem('ludus_offline_enabled', v ? 'true' : 'false'); },
-        setCacheFirst:  function (v) { localStorage.setItem('ludus_offline_cache_first', v ? 'true' : 'false'); },
-        setAutoCaching: function (v) { localStorage.setItem('ludus_offline_auto_cache', v ? 'true' : 'false'); },
-    };
-
-    return api;
-})();
-
 function isSecretUnlocked() {
     const deviceId = localStorage.getItem("mathmaster_device_id");
     const list = JSON.parse(localStorage.getItem("mathmaster_registered_devices") || "[]");
     const sessionUnlocked = sessionStorage.getItem("mathmaster_session_unlocked") === "true";
-    // Developer status is auth-derived in auth.js. Developers do not consume a
-    // remembered-browser slot and retain access to premium/secret content.
-    const isDeveloper = sessionStorage.getItem("mathmaster_dev_unlocked") === "true";
-    return isDeveloper || sessionUnlocked || (deviceId && list.includes(deviceId));
+    return sessionUnlocked || (deviceId && list.includes(deviceId));
 }
 
 function getCustomGames() {
@@ -1826,9 +1007,7 @@ const DEVICE_KEY = "mathmaster_device_id";
 const MASTER_LIST_KEY = "mathmaster_registered_devices";
 
 function checkPassword() {
-    const passwordField = document.getElementById("authPasswordInput") || document.getElementById("passwordInput");
-    if (!passwordField) return;
-    const input = passwordField.value;
+    const input = document.getElementById("passwordInput").value;
     const remember = document.getElementById("rememberToggle").checked;
     const error = document.getElementById("loginError");
     const limit = document.getElementById("loginLimit");
@@ -1839,10 +1018,9 @@ function checkPassword() {
     let deviceId = localStorage.getItem(DEVICE_KEY);
     let list = JSON.parse(localStorage.getItem(MASTER_LIST_KEY) || "[]");
 
-    const isDeveloper = sessionStorage.getItem("mathmaster_dev_unlocked") === "true";
     if (remember) {
         if (!deviceId || !list.includes(deviceId)) {
-            if (list.length >= MAX_DEVICES && !isDeveloper) { limit.style.display = "block"; return; }
+            if (list.length >= MAX_DEVICES) { limit.style.display = "block"; return; }
             deviceId = crypto.randomUUID();
             list.push(deviceId);
             localStorage.setItem(DEVICE_KEY, deviceId);
@@ -1871,11 +1049,21 @@ function reloadGame() {
 }
 
 function toggleFullscreen() {
-    console.warn('Fullscreen is disabled for sandboxed games.');
+    const viewerElement = document.getElementById("viewer");
+    if (!document.fullscreenElement) viewerElement.requestFullscreen().catch(err => console.error(err));
+    else document.exitFullscreen();
 }
 
 function openInNewTab() {
-    console.warn('Opening games in a new tab is disabled.');
+    // Resolve the URL from currentSrc (always set by loadGame, works for both
+    // direct-src and srcdoc-injected games where gameFrame.src would be blank).
+    if (!currentSrc) return;
+    const url = new URL(currentSrc, window.location.href).href;
+    // Use .call(window, ...) rather than the pre-bound form so Chromium's
+    // user-gesture popup trust check sees a direct window.open invocation.
+    // _nativeOpen is still the reference captured before any iframe could
+    // clobber window.open, so we keep that protection too.
+    _nativeOpen.call(window, url, '_blank');
 }
 
 // ==============================================
@@ -1903,36 +1091,209 @@ const games = [
 {name:"OMORI", path:"./Versions/Assets/Game Data/427-z.html", logo:"./Versions/Assets/Pictures/Non-edited/427.webp", secret: true},
 {name:"Milk Inside a Bag of Milk Inside a Bag of Milk", path:"./Versions/Assets/Game Data/650-f.html", logo:"./Versions/Assets/Pictures/Non-edited/650.webp", secret: true},
   {name:"Yume Nikki", path:"./Versions/Assets/Game Data/433.html", logo:"./Versions/Assets/Pictures/Non-edited/433.webp", secret: true},
+  {name:"Tiktok",path:"tiky.html", logo:"Versions/Assets/Pictures/Non-edited/tok-n.webp", isApp: true, appColor: "#ff0050",secret: true},
+  {name:"Instagram",path:"insta.html",logo:"Versions/Assets/Pictures/Non-edited/insta.avif",isApp: true, appColor: "#E1306C", external:true,secret: true},
   {name:"Love Meter", path:"Versions/Assets/Game Data/love_meter.html", logo:"Versions/Assets/Pictures/Non-edited/LoveMeter-n.webp"},
   {name:"12 Mini Battles", path:"Versions/Assets/Game Data/12 Mini Battles.html", logo:"Versions/Assets/Pictures/Non-edited/12MiniBattles-n.webp"},
+  {name:"1v1.lol", path:"Versions/Assets/Game Data/1v1.LoL.html", logo:"Versions/Assets/Pictures/Non-edited/1v1.lol-n.webp"},
+  {name:"2048", path:"Versions/Assets/Game Data/2048.html", logo:"Versions/Assets/Pictures/Non-edited/2048-n.webp"},
+  {name:"Among Us", path:"Versions/Assets/Game Data/Among Us.html", logo:"Versions/Assets/Pictures/Non-edited/AmongUs-n.webp"},
+  {name:"Arthur's Nightmare", path:"Versions/Assets/Game Data/Arthur Nightmare.html", logo:"Versions/Assets/Pictures/Non-edited/Arthur-Nightmare-n.webp"},
+  {name:"Backrooms", path:"Versions/Assets/Game Data/Backrooms.html", logo:"Versions/Assets/Pictures/Non-edited/Backrooms-n.webp"},
+  {name:"Brawl Stars", path:"Versions/Assets/Game Data/Brawl Simulator 3D.html", logo:"Versions/Assets/Pictures/Non-edited/Brawl-n.webp"},
+  {name:"Bad Ice Cream", path:"Versions/Assets/Game Data/Bad Ice Cream.html", logo:"Versions/Assets/Pictures/Non-edited/BadIceCream-n.webp"},
   {name:"Baseball Bros", path:"Versions/Assets/Game Data/Baseball Bros.html", logo:"Versions/Assets/Pictures/Non-edited/Baseball-n.webp"},
+  {name: "Basket Bros", path: "Versions/Assets/Game Data/Basket Bros.html", logo: "Versions/Assets/Pictures/Non-edited/Basket-n.webp"},
+  {name:"Basketball Stars", path:"Versions/Assets/Game Data/Basketball Stars.html", logo:"Versions/Assets/Pictures/Non-edited/BasketballStars-n.webp"},
+  {name:"Block Blast", path:"Versions/Assets/Game Data/Block Blast.html", logo:"Versions/Assets/Pictures/Non-edited/BlockBlast-n.webp"},
+  {name:"Bridge Race", path:"Versions/Assets/Game Data/Bridge Race.html", logo:"Versions/Assets/Pictures/Non-edited/BridgeRace-n.webp"},
   {name:"Candy Crush", path: "Versions/Assets/Game Data/Candy Crush.html", logo: "Versions/Assets/Pictures/Non-edited/CandyCrush-n.webp"},
+  {name:"Clash Royale", path: "Versions/Assets/Game Data/trash/index.html", logo: "Versions/Assets/Pictures/Non-edited/trash-n.png"},
+    {name:"Curveball", path: "Versions/Assets/Game Data/curve.html", logo: "Versions/Assets/Pictures/Non-edited/curve-n.png"},
   {name:"Cluster Rush", path:"Versions/Assets/Game Data/Cluster Rush.html", logo:"Versions/Assets/Pictures/Non-edited/ClusterTruck-n.webp"},
+  {name:"Cookie Clicker", path:"Versions/Assets/Game Data/Cookie Clicker.html", logo:"Versions/Assets/Pictures/Non-edited/CookieClicker-n.ico", external:true},
+  {name:"Coreball",path:"Versions/Assets/Game Data/Coreball.html", logo:"Versions/Assets/Pictures/Non-edited/Core-n.webp"},
+  {name:"Crossyroad", path:"Versions/Assets/Game Data/Crossy Road.html", logo:"Versions/Assets/Pictures/Non-edited/CrossyRoad-n.webp"},
+  {name:"Dinosaur Game",path:"Versions/Assets/Game Data/Chrome Dino.html", logo:"Versions/Assets/Pictures/Non-edited/DinosaurGame-n.webp"},
   {name:"Drift Hunters",path:"Versions/Assets/Game Data/Drift Hunters.html", logo:"Versions/Assets/Pictures/Non-edited/Drift-Hunters-n.webp"},
+  {name:"Drive Mad", path:"Versions/Assets/Game Data/Drive Mad.html", logo:"Versions/Assets/Pictures/Non-edited/DriveMad-n.webp"},
+  {name:"Duck Life 4", path:"Versions/Assets/Game Data/Duck Life 4.html", logo:"Versions/Assets/Pictures/Non-edited/DuckLife4-n.webp"},
+  {name:"Five Nights at Freddy's", path:"Versions/Assets/Game Data/Five Nights at Freddys.html", logo:"Versions/Assets/Pictures/Non-edited/FNAF-n.webp"},
+  {name:"Five Nights at Freddy's 2", path:"Versions/Assets/Game Data/Five Nights at Freddys 2.html", logo:"Versions/Assets/Pictures/Non-edited/FNAF2-n.webp"},
+  {name:"Five Nights at Freddy's 3", path:"Versions/Assets/Game Data/Five Nights at Freddys 3.html", logo:"Versions/Assets/Pictures/Non-edited/FNAF3-n.webp"},
+  {name:"Five Nights at Freddy's 4", path:"Versions/Assets/Game Data/Five Nights at Freddys 4.html", logo:"Versions/Assets/Pictures/Non-edited/FNAF4-n.webp"},
+  {name:"Five Nights at Freddy's Sister Location", path:"Versions/Assets/Game Data/Five Nights at Freddys Sister Location.html", logo: "Versions/Assets/Pictures/Non-edited/Sister-Location-n.webp"},
+  {name:"Five Nights at Freddy's Ultimate Customs Night", path:"Versions/Assets/Game Data/Five Nights at Freddys Ultimate Custom Night.html", logo: "Versions/Assets/Pictures/Non-edited/Customs-Night-n.webp"},
+  {name: "Five Nights at Winston's", path: "Versions/Assets/Game Data/Five Nights at Winstons.html", logo: "Versions/Assets/Pictures/Non-edited/Winston-n.webp"},
+  {name:"FNAF World", path:"Versions/Assets/Game Data/FNAF World.html", logo:"Versions/Assets/Pictures/Non-edited/FNAF-World.webp"},
+  {name: "Free Rider Jumps", path: "Versions/Assets/Game Data/free_rider_jumps/index.html", logo: "Versions/Assets/Pictures/Non-edited/Free-n.webp"},
   {name:"Fruit Ninja", path:"Versions/Assets/Game Data/Fruit Ninja.html", logo:"Versions/Assets/Pictures/Non-edited/FruitNinja-n.webp"},
+  {name:"Football Bros", path:"Versions/Assets/Game Data/Football Bros (1).html", logo:"Versions/Assets/Pictures/Non-edited/Football-n.webp"},
   {name:"Granny", path:"Versions/Assets/Game Data/Granny.html", logo:"Versions/Assets/Pictures/Non-edited/Granny-n.webp"},
+  {name:"Granny 2", path:"Versions/Assets/Game Data/Granny 2.html", logo:"Versions/Assets/Pictures/Non-edited/Granny-2-n.webp"},
+  {name:"Granny 3", path:"Versions/Assets/Game Data/Granny 3.html", logo:"Versions/Assets/Pictures/Non-edited/Granny-3-n.webp"},
+  {name:"Hill Climb Racing Lite", path:"Versions/Assets/Game Data/Hill Climb Racing Lite.html", logo:"Versions/Assets/Pictures/Non-edited/Hill-n.webp", external:true},
+  {name:"Idle Lumber Inc.", path:"Versions/Assets/Game Data/Idle Lumber Inc.html", logo:"Versions/Assets/Pictures/Non-edited/Lumber-n.webp"},
+  {name:"Line Rider", path:"Versions/Assets/Game Data/Line Rider.html", logo: "Versions/Assets/Pictures/Non-edited/Line-Rider-n.webp"},
+  {name:"Mario", path:"Versions/Assets/Game Data/Mario.html", logo: "Versions/Assets/Pictures/Non-edited/Mario-n.webp"},
+  {name:"Minecraft", path:"Versions/Assets/Game Data/Minecraft 1.8.8.html", logo:"Versions/Assets/Pictures/Non-edited/Minecraft-n.webp",external:true},
+  {name:"Moto X3M 2", path:"Versions/Assets/Game Data/motox3m2/index.html", logo:"Versions/Assets/Pictures/Non-edited/Motox3m2-n.webp"},
+  {name:"Moto X3M Pool Party", path:"Versions/Assets/Game Data/Moto X3M Pool Party.html", logo:"Versions/Assets/Pictures/Non-edited/Motox3mPool-n.webp"},
   {name:"Moto X3M Spooky", path:"Versions/Assets/Game Data/Moto X3M Spooky.html", logo:"Versions/Assets/Pictures/Non-edited/Motox3mSpooky-n.webp"},
   {name:"Moto X3M Winter", path:"Versions/Assets/Game Data/Moto X3M Winter.html", logo:"Versions/Assets/Pictures/Non-edited/Motox3mWinter-n.webp"},
   {name:"Ovo 2", path:"Versions/Assets/Game Data/OvO 2.html", logo:"Versions/Assets/Pictures/Non-edited/OvO-2-n.webp"},
+  {name:"Pac-man", path:"Versions/Assets/Game Data/Pac-Man.html", logo:"Versions/Assets/Pictures/Non-edited/Pacman-n.webp"},
+  {name:"Plants Vs Zombies", path:"Versions/Assets/Game Data/Plants vs Zombies.html", logo:"Versions/Assets/Pictures/Non-edited/PlantsVsZombies-n.webp"},
+  {name: "Poly Track", path: "Versions/Assets/Game Data/Poly Track Real.html", logo: "Versions/Assets/Pictures/Non-edited/Poly-n.webp"},
+  {name:"Red Ball 4", path:"Versions/Assets/Game Data/Red Ball 4.html", logo:"Versions/Assets/Pictures/Non-edited/RedBall4-n.webp"},
+  {name:"Red Ball 4 Vol. 2", path:"Versions/Assets/Game Data/Red Ball 4 Vol. 2.html", logo:"Versions/Assets/Pictures/Non-edited/RedBall4-2-n.webp"},
+  {name:"Red Ball 4 Vol. 3", path:"Versions/Assets/Game Data/Red Ball 4 Vol. 3.html", logo:"Versions/Assets/Pictures/Non-edited/RedBall4-3-n.webp"},
+  {name:"Retro Bowl", path:"Versions/Assets/Game Data/Retro Bowl.html", logo:"Versions/Assets/Pictures/Non-edited/Retrobowl-n.webp"},
+  {name:"Riddle School", path:"Versions/Assets/Game Data/Riddle School.html", logo:"Versions/Assets/Pictures/Non-edited/Riddle-n.webp"},
+  {name:"Riddle School 2", path:"Versions/Assets/Game Data/Riddle School 2.html", logo:"Versions/Assets/Pictures/Non-edited/Riddle-2-n.webp"},
+  {name:"Riddle School 3", path:"Versions/Assets/Game Data/Riddle School 3.html", logo:"Versions/Assets/Pictures/Non-edited/Riddle-3-n.webp"},
+  {name:"Riddle School 4", path:"Versions/Assets/Game Data/Riddle School 4.html", logo:"Versions/Assets/Pictures/Non-edited/Riddle-4-n.webp"},
+  {name:"Riddle School 5", path:"Versions/Assets/Game Data/Riddle School 5.html", logo:"Versions/Assets/Pictures/Non-edited/Riddle-5-n.webp"},
+  {name:"Riddle School 6", path:"Versions/Assets/Game Data/Riddle Transfer.html", logo:"Versions/Assets/Pictures/Non-edited/Riddle-6-n.webp"},
+  {name:"Riddle School 7", path:"Versions/Assets/Game Data/Riddle Transfer 2.html", logo:"Versions/Assets/Pictures/Non-edited/Riddle-7-n.webp"},
+  {name:"Rolly Vortex", path:"Versions/Assets/Game Data/Rolly Vortex.html", logo:"Versions/Assets/Pictures/Non-edited/RollyVortex-n.webp"},
+  {name:"Rooftop Snipers", path:"Versions/Assets/Game Data/Rooftop Snipers.html", logo:"Versions/Assets/Pictures/Non-edited/RooftopSnipers-n.webp"},
+  {name:"Run", path:"Versions/Assets/Game Data/Run 1.html", logo:"Versions/Assets/Pictures/Non-edited/Run1-n.webp"},
+  {name: "Run 2", path: "Versions/Assets/Game Data/Run 2.html", logo: "Versions/Assets/Pictures/Non-edited/Run-2-n.webp"},
+  {name:"Run 3", path:"Versions/Assets/Game Data/Run 3.html", logo:"Versions/Assets/Pictures/Non-edited/Run3-n.webp"},
+  {name: "Space Invaders", path: "Versions/Assets/Game Data/Space Invaders.html", logo: "Versions/Assets/Pictures/Non-edited/SpaceInvaders-n.webp"},
+  {name: "Schoolboy Runaway", path: "Versions/Assets/Game Data/Schoolboy Runaway.html", logo: "Versions/Assets/Pictures/Non-edited/Runaway-n.webp", external:true},
   {name: "Soccer Random", path: "Versions/Assets/Game Data/Soccer Random.html", logo: "Versions/Assets/Pictures/Non-edited/SoccerRandom-n.webp"},
+  {name: "Soundboard", path: "Versions/Assets/Game Data/Soundboard.html", logo: "Versions/Assets/Pictures/Non-edited/Soundboard-n.webp"},
+  {name:"Slope 2", path:"Versions/Assets/Game Data/Slope 2.html", logo:"Versions/Assets/Pictures/Non-edited/Slope2-n.webp"},
+  {name:"Solar Smash", path:"Versions/Assets/Game Data/Solar Smash.html", logo:"Versions/Assets/Pictures/Non-edited/SolarSmash-n.webp"},
+  {name:"Station Saturn", path:"Versions/Assets/Game Data/Station Saturn.html", logo:"Versions/Assets/Pictures/Non-edited/StationSaturn-n.webp"},
+  {name:"Steal A Brainrot", path:"Versions/Assets/Game Data/Steal A Brainrot.html", logo:"Versions/Assets/Pictures/Non-edited/StealABrainrot-n.webp"},
+  {name:"Subway Surfers", path:"Versions/Assets/Game Data/subway-surfers/index.html", logo:"Versions/Assets/Pictures/Non-edited/SubwaySurfers-n.webp"},
+  {name:"Stickman Hook", path:"Versions/Assets/Game Data/Stickman Hook.html", logo:"Versions/Assets/Pictures/Non-edited/Stickman-n.webp"},
+  {name:"Space Waves", path:"Versions/Assets/Game Data/Space Waves.html", logo:"Versions/Assets/Pictures/Non-edited/Space-Waves-n.webp"},
+  {name:"Temple Run 2", path:"Versions/Assets/Game Data/Temple Run 2.html", logo:"Versions/Assets/Pictures/Non-edited/TempleRun2-n.webp"},
+  {name:"Tunnel Rush", path: "Versions/Assets/Game Data/Tunnel Rush.html", logo: "Versions/Assets/Pictures/Non-edited/TunnelRush-n.webp"},
+  {name:"The Impossible Quiz", path:"Versions/Assets/Game Data/The Impossible Quiz.html", logo:"Versions/Assets/Pictures/Non-edited/ImpossibleQuiz-n.webp"},
+  {name:"The Man In The Window", path:"Versions/Assets/Game Data/The Man In The Window.html", logo:"Versions/Assets/Pictures/Non-edited/ManFromWindow-n.webp"},
+  {name:"Tomb of the Mask", path:"Versions/Assets/Game Data/Tomb Of The Mask.html", logo:"Versions/Assets/Pictures/Non-edited/TombOfMask-n.webp"},
   {name:"Volleyball Random", path:"Versions/Assets/Game Data/Volley Random.html", logo:"Versions/Assets/Pictures/Non-edited/VolleyRandom-n.webp"},
+  {name:"Wrestle Bros", path:"Versions/Assets/Game Data/Wrestle Bros.html", logo:"Versions/Assets/Pictures/Non-edited/wrestle-n.webp"},
+  {name:"Wordle", path:"Versions/Assets/Game Data/Wordle.html", logo:"Versions/Assets/Pictures/Non-edited/Wordle-n.webp"},
+  {name:"Yohoho.io", path:"Versions/Assets/Game Data/yo.html", logo: "Versions/Assets/Pictures/Non-edited/yohoho-n.webp"},
+  {name:"Bowmasters", path:"./Versions/Assets/Game Data/0.html", logo:"./Versions/Assets/Pictures/Non-edited/0.webp", external:true},
+  {name:"OvO", path:"./Versions/Assets/Game Data/1-fde.html", logo:"./Versions/Assets/Pictures/Non-edited/1.webp"},
+  {name:"Gladihoppers", path:"./Versions/Assets/Game Data/4.html", logo:"./Versions/Assets/Pictures/Non-edited/4.webp"},
+  {name:"Ice Dodo", path:"./Versions/Assets/Game Data/5.html", logo:"./Versions/Assets/Pictures/Non-edited/5.webp"},
+  {name:"Jetpack Joyride", path:"./Versions/Assets/Game Data/7.html", logo:"./Versions/Assets/Pictures/Non-edited/7.webp"},
+  {name:"Friday Night Funkin", path:"./Versions/Assets/Game Data/8-wow.html", logo:"./Versions/Assets/Pictures/Non-edited/8.webp"},
+  {name:"Sprunki", path:"./Versions/Assets/Game Data/9.html", logo:"./Versions/Assets/Pictures/Non-edited/9.webp"},
+  {name:"Attack Hole", path:"./Versions/Assets/Game Data/13.html", logo:"./Versions/Assets/Pictures/Non-edited/13.webp", external:true},
+  {name:"Color Water Sort 3D", path:"./Versions/Assets/Game Data/15.html", logo:"./Versions/Assets/Pictures/Non-edited/15.webp", external:true},
+  {name:"Magic Tiles 3", path:"./Versions/Assets/Game Data/17.html", logo:"./Versions/Assets/Pictures/Non-edited/17.webp", external:true},
+  {name:"Stacky Dash", path:"./Versions/Assets/Game Data/18.html", logo:"./Versions/Assets/Pictures/Non-edited/18.webp", external:true},
+  {name:"Turbo Stars", path:"./Versions/Assets/Game Data/21.html", logo:"./Versions/Assets/Pictures/Non-edited/21.webp", external:true},
+  {name:"Basket Battle", path:"./Versions/Assets/Game Data/25.html", logo:"./Versions/Assets/Pictures/Non-edited/25.webp"},
+  {name:"Amaze", path:"./Versions/Assets/Game Data/26.html", logo:"./Versions/Assets/Pictures/Non-edited/26.webp", external:true},
+  {name:"Basketball Frvr", path:"./Versions/Assets/Game Data/28.html", logo:"./Versions/Assets/Pictures/Non-edited/28.webp"},
+  {name:"Bazooka Boy", path:"./Versions/Assets/Game Data/29.html", logo:"./Versions/Assets/Pictures/Non-edited/29.webp", external:true},
+  {name:"Bottle Jump 3D", path:"./Versions/Assets/Game Data/30.html", logo:"./Versions/Assets/Pictures/Non-edited/30.webp", external:true},
+  {name:"Color Match", path:"./Versions/Assets/Game Data/31.html", logo:"./Versions/Assets/Pictures/Non-edited/31.webp"},
+  {name:"Retro Bowl College", path:"./Versions/Assets/Game Data/Retro Bowl College.html", logo:"./Versions/Assets/Pictures/Non-edited/34.webp"},
+  {name:"Monster Tracks", path:"./Versions/Assets/Game Data/36.html", logo:"./Versions/Assets/Pictures/Non-edited/36.webp"},
+  {name:"Gobble", path:"./Versions/Assets/Game Data/37.html", logo:"./Versions/Assets/Pictures/Non-edited/37.webp"},
+  {name:"Road of Fury", path:"./Versions/Assets/Game Data/42.html", logo:"./Versions/Assets/Pictures/Non-edited/42.webp"},
+  {name:"Driven Wild", path:"./Versions/Assets/Game Data/43.html", logo:"./Versions/Assets/Pictures/Non-edited/43.webp"},
+  {name:"Ragdoll Hit", path:"./Versions/Assets/Game Data/44-fix.html", logo:"./Versions/Assets/Pictures/Non-edited/44.webp"},
+  {name:"Vex 1", path:"./Versions/Assets/Game Data/45.html", logo:"./Versions/Assets/Pictures/Non-edited/45.webp"},
+  {name:"Vex 2", path:"./Versions/Assets/Game Data/46.html", logo:"./Versions/Assets/Pictures/Non-edited/46.webp"},
+  {name:"Vex 3", path:"./Versions/Assets/Game Data/47.html", logo:"./Versions/Assets/Pictures/Non-edited/47.webp"},
+  {name:"Vex 3 XMAS", path:"./Versions/Assets/Game Data/48.html", logo:"./Versions/Assets/Pictures/Non-edited/48.webp"},
+  {name:"Vex 5", path:"./Versions/Assets/Game Data/50.html", logo:"./Versions/Assets/Pictures/Non-edited/50.webp"},
+  {name:"Vex 6", path:"./Versions/Assets/Game Data/51.html", logo:"./Versions/Assets/Pictures/Non-edited/51.webp"},
+  {name:"Vex 7", path:"./Versions/Assets/Game Data/52.html", logo:"./Versions/Assets/Pictures/Non-edited/52.webp"},
+  {name:"Vex 8", path:"./Versions/Assets/Game Data/53.html", logo:"./Versions/Assets/Pictures/Non-edited/53.webp"},
+  {name:"Vex Challenges", path:"./Versions/Assets/Game Data/54.html", logo:"./Versions/Assets/Pictures/Non-edited/54.webp"},
+  {name:"Vex X3M", path:"./Versions/Assets/Game Data/55.html", logo:"./Versions/Assets/Pictures/Non-edited/55.webp"},
+  {name:"Vex X3M 2", path:"./Versions/Assets/Game Data/56.html", logo:"./Versions/Assets/Pictures/Non-edited/56.webp"},
   {name:"A Dance of Fire and Ice", path:"./Versions/Assets/Game Data/59.html", logo:"./Versions/Assets/Pictures/Non-edited/59.webp"},
+  {name:"Achievement Unlocked", path:"./Versions/Assets/Game Data/60.html", logo:"./Versions/Assets/Pictures/Non-edited/60.webp"},
+  {name:"Achievement Unlocked 2", path:"./Versions/Assets/Game Data/61.html", logo:"./Versions/Assets/Pictures/Non-edited/61.webp"},
+  {name:"Achievement Unlocked 3", path:"./Versions/Assets/Game Data/62.html", logo:"./Versions/Assets/Pictures/Non-edited/62.webp"},
+  {name:"Baldi's Basics", path:"./Versions/Assets/Game Data/65-fixed.html", logo:"./Versions/Assets/Pictures/Non-edited/65.webp"},
+  {name:"Basket Random", path:"./Versions/Assets/Game Data/66.html", logo:"./Versions/Assets/Pictures/Non-edited/66.webp"},
   {name:"Big NEON Tower Tiny Square", path:"./Versions/Assets/Game Data/68.html", logo:"./Versions/Assets/Pictures/Non-edited/68.webp"},
   {name:"Big ICE Tower Tiny Square", path:"./Versions/Assets/Game Data/69.html", logo:"./Versions/Assets/Pictures/Non-edited/69.webp"},
+  {name:"BitLife", path:"./Versions/Assets/Game Data/70.html", logo:"./Versions/Assets/Pictures/Non-edited/70.webp"},
+  {name:"Bloons TD 2", path:"./Versions/Assets/Game Data/72.html", logo:"./Versions/Assets/Pictures/Non-edited/72.webp"},
+  {name:"Bloons TD 4", path:"./Versions/Assets/Game Data/74.html", logo:"./Versions/Assets/Pictures/Non-edited/74.webp"},
+  {name:"Bloons TD 5", path:"./Versions/Assets/Game Data/75-fix.html", logo:"./Versions/Assets/Pictures/Non-edited/75.webp"},
+  {name:"Bob The Robber 2", path:"./Versions/Assets/Game Data/76-fix.html", logo:"./Versions/Assets/Pictures/Non-edited/76.webp"},
+  {name:"Boxing Random", path:"./Versions/Assets/Game Data/77.html", logo:"./Versions/Assets/Pictures/Non-edited/77.webp"},
+  {name:"Burrito Bison: Launcha Libre", path:"./Versions/Assets/Game Data/78.html", logo:"./Versions/Assets/Pictures/Non-edited/78.webp"},
+  {name:"Cannon Basketball", path:"./Versions/Assets/Game Data/79.html", logo:"./Versions/Assets/Pictures/Non-edited/79.webp"},
+  {name:"Cannon Basketball 2", path:"./Versions/Assets/Game Data/80.html", logo:"./Versions/Assets/Pictures/Non-edited/80.webp"},
+  {name:"Cubefield", path:"./Versions/Assets/Game Data/84.html", logo:"./Versions/Assets/Pictures/Non-edited/84.webp"},
+  {name:"Cut the Rope", path:"./Versions/Assets/Game Data/85-f.html", logo:"./Versions/Assets/Pictures/Non-edited/85.webp"},
   {name:"Gunspin", path:"./Versions/Assets/Game Data/91.html", logo:"./Versions/Assets/Pictures/Non-edited/91.webp"},
+  {name:"Highway Racer 2", path:"./Versions/Assets/Game Data/92.html", logo:"./Versions/Assets/Pictures/Non-edited/92.webp"},
   {name:"Johnny Trigger", path:"./Versions/Assets/Game Data/93.html", logo:"./Versions/Assets/Pictures/Non-edited/93.webp"},
   {name:"Moto X3M", path:"./Versions/Assets/Game Data/96.html", logo:"./Versions/Assets/Pictures/Non-edited/96.webp"},
   {name:"Ninja vs EvilCorp", path:"./Versions/Assets/Game Data/101.html", logo:"./Versions/Assets/Pictures/Non-edited/101.webp"},
   {name:"Paper.io 2", path:"./Versions/Assets/Game Data/102.html", logo:"./Versions/Assets/Pictures/Non-edited/102.webp"},
+  {name:"The World's Hardest Game", path:"./Versions/Assets/Game Data/103.html", logo:"./Versions/Assets/Pictures/Non-edited/103.webp"},
+  {name:"The World's Hardest Game 3", path:"./Versions/Assets/Game Data/104.html", logo:"./Versions/Assets/Pictures/Non-edited/104.webp"},
+  {name:"The World's Hardest Game 4", path:"./Versions/Assets/Game Data/105.html", logo:"./Versions/Assets/Pictures/Non-edited/105.webp"},
+  {name:"This Is The Only Level", path:"./Versions/Assets/Game Data/106.html", logo:"./Versions/Assets/Pictures/Non-edited/106.webp"},
+  {name:"This Is The Only Level 2", path:"./Versions/Assets/Game Data/107.html", logo:"./Versions/Assets/Pictures/Non-edited/107.webp"},
   {name:"Tiny Fishing", path:"./Versions/Assets/Game Data/108.html", logo:"./Versions/Assets/Pictures/Non-edited/108.webp"},
+  {name:"Toss The Turtle", path:"./Versions/Assets/Game Data/110-f.html", logo:"./Versions/Assets/Pictures/Non-edited/110.webp"},
   {name:"Tube Jumpers", path:"./Versions/Assets/Game Data/111.html", logo:"./Versions/Assets/Pictures/Non-edited/111.webp"},
-  {name:"Archery World Tour", path:"./Versions/Assets/Game Data/148.html", logo:"./Versions/Assets/Pictures/Non-edited/148.webp"},
+  {name:"Ruffle", path:"./Versions/Assets/Game Data/113.html", logo:"./Versions/Assets/Pictures/Non-edited/113.webp"},
+  {name:"8 Ball Pool", path:"./Versions/Assets/Game Data/115.html", logo:"./Versions/Assets/Pictures/Non-edited/115.webp"},
+  {name:"Snow Rider 3D", path:"./Versions/Assets/Game Data/119.html", logo:"./Versions/Assets/Pictures/Non-edited/119.webp"},
+  {name:"Fashion Battle", path:"./Versions/Assets/Game Data/127.html", logo:"./Versions/Assets/Pictures/Non-edited/127.webp", external:true},
+  {name:"Slice it All", path:"./Versions/Assets/Game Data/128.html", logo:"./Versions/Assets/Pictures/Non-edited/128.webp"},
+  {name:"Flappy Bird", path:"./Versions/Assets/Game Data/129.html", logo:"./Versions/Assets/Pictures/Non-edited/129.webp"},
+  {name:"osu!", path:"./Versions/Assets/Game Data/130.html", logo:"./Versions/Assets/Pictures/Non-edited/130.webp"},
+  {name:"8 Ball Classic", path:"./Versions/Assets/Game Data/146.html", logo:"./Versions/Assets/Pictures/Non-edited/146.webp", external:true},
+  {name:"Angry Birds Showdown", path:"./Versions/Assets/Game Data/147.html", logo:"./Versions/Assets/Pictures/Non-edited/147.webp", external:true},
+  {name:"Archery World Tour", path:"./Versions/Assets/Game Data/148.html", logo:"./Versions/Assets/Pictures/Non-edited/148.webp", external:true},
+  {name:"Ball Blast", path:"./Versions/Assets/Game Data/149.html", logo:"./Versions/Assets/Pictures/Non-edited/149.webp", external:true},
   {name:"Cannon Balls 3D", path:"./Versions/Assets/Game Data/150.html", logo:"./Versions/Assets/Pictures/Non-edited/150.webp"},
   {name:"Chess Classic", path:"./Versions/Assets/Game Data/151.html", logo:"./Versions/Assets/Pictures/Non-edited/151.webp"},
+  {name:"Draw the Line", path:"./Versions/Assets/Game Data/152.html", logo:"./Versions/Assets/Pictures/Non-edited/152.webp"},
+  {name:"Flappy Dunk", path:"./Versions/Assets/Game Data/153.html", logo:"./Versions/Assets/Pictures/Non-edited/153.webp", external:true},
+  {name:"Guess Their Answer", path:"./Versions/Assets/Game Data/155.html", logo:"./Versions/Assets/Pictures/Non-edited/155.webp", external:true},
+  {name:"Harvest.io", path:"./Versions/Assets/Game Data/156.html", logo:"./Versions/Assets/Pictures/Non-edited/156.webp", external:true},
+  {name:"State.io", path:"./Versions/Assets/Game Data/161.html", logo:"./Versions/Assets/Pictures/Non-edited/161.webp", external:true},
+  {name:"Tower Crash 3D", path:"./Versions/Assets/Game Data/162.html", logo:"./Versions/Assets/Pictures/Non-edited/162.webp", external:true},
+  {name:"Trivia Crack", path:"./Versions/Assets/Game Data/163.html", logo:"./Versions/Assets/Pictures/Non-edited/163.webp", external:true},
+  {name:"Crazy Cattle 3D", path:"./Versions/Assets/Game Data/164-temp2.html", logo:"./Versions/Assets/Pictures/Non-edited/164.webp"},
+  {name:"Bad Parenting 1", path:"./Versions/Assets/Game Data/166.html", logo:"./Versions/Assets/Pictures/Non-edited/166.webp"},
+  {name:"Blade Ball", path:"./Versions/Assets/Game Data/167.html", logo:"./Versions/Assets/Pictures/Non-edited/167.webp"},
   {name:"Blocky Snakes", path:"./Versions/Assets/Game Data/168.html", logo:"./Versions/Assets/Pictures/Non-edited/168.webp"},
   {name:"Bloxorz", path:"./Versions/Assets/Game Data/169.html", logo:"./Versions/Assets/Pictures/Non-edited/169.webp"},
   {name:"Big Tower Tiny Square 2", path:"./Versions/Assets/Game Data/170.html", logo:"./Versions/Assets/Pictures/Non-edited/170.webp"},
+  {name:"Melon Playground", path:"./Versions/Assets/Game Data/172.html", logo:"./Versions/Assets/Pictures/Non-edited/172.webp"},
+  {name:"World Box", path:"./Versions/Assets/Game Data/174.html", logo:"./Versions/Assets/Pictures/Non-edited/174.webp"},
+  {name:"Run 1", path:"./Versions/Assets/Game Data/175.html", logo:"./Versions/Assets/Pictures/Non-edited/175.webp"},
+  {name:"Swords and Souls", path:"./Versions/Assets/Game Data/178.html", logo:"./Versions/Assets/Pictures/Non-edited/178.webp"},
   {name:"n-gon", path:"./Versions/Assets/Game Data/180.html", logo:"./Versions/Assets/Pictures/Non-edited/180.webp"},
+  {name:"Five Nights at Freddy's: Sister Location", path:"./Versions/Assets/Game Data/185.html", logo:"./Versions/Assets/Pictures/Non-edited/185.webp"},
+  {name:"Ragdoll Archers", path:"./Versions/Assets/Game Data/186.html", logo:"./Versions/Assets/Pictures/Non-edited/186.webp"},
+  {name:"Scrap Metal 3", path:"./Versions/Assets/Game Data/188e.html", logo:"./Versions/Assets/Pictures/Non-edited/188.webp"},
+  {name:"Five Nights at Freddy's: World", path:"./Versions/Assets/Game Data/190.html", logo:"./Versions/Assets/Pictures/Non-edited/190.webp"},
+  {name:"Five Nights at Freddy's: Pizza Simulator", path:"./Versions/Assets/Game Data/191.html", logo:"./Versions/Assets/Pictures/Non-edited/191.webp"},
+  {name:"Do NOT Take This Cat Home", path:"./Versions/Assets/Game Data/193.html", logo:"./Versions/Assets/Pictures/Non-edited/193.webp"},
+  {name:"People Playground", path:"./Versions/Assets/Game Data/194-a.html", logo:"./Versions/Assets/Pictures/Non-edited/194-m.webp", external:true},
+  {name:"R.E.P.O", path:"./Versions/Assets/Game Data/195.html", logo:"./Versions/Assets/Pictures/Non-edited/195.webp"},
+  {name:"ULTRAKILL", path:"./Versions/Assets/Game Data/196-fixed.html", logo:"./Versions/Assets/Pictures/Non-edited/196.webp", external:true},
+  {name:"Elastic Man", path:"./Versions/Assets/Game Data/197.html", logo:"./Versions/Assets/Pictures/Non-edited/197.webp"},
+  {name:"Slope", path:"./Versions/Assets/Game Data/198.html", logo:"./Versions/Assets/Pictures/Non-edited/198.webp"},
+  {name:"Time Shooter 1", path:"./Versions/Assets/Game Data/199.html", logo:"./Versions/Assets/Pictures/Non-edited/199.webp"},
+  {name:"Time Shooter 2", path:"./Versions/Assets/Game Data/200.html", logo:"./Versions/Assets/Pictures/Non-edited/200.webp"},
+  {name:"Time Shooter 3: SWAT", path:"./Versions/Assets/Game Data/201.html", logo:"./Versions/Assets/Pictures/Non-edited/201.webp"},
   {name:"DOOM", path:"./Versions/Assets/Game Data/203-a.html", logo:"./Versions/Assets/Pictures/Non-edited/203.webp"},
   {name:"Snowbattle.io", path:"./Versions/Assets/Game Data/207.html", logo:"./Versions/Assets/Pictures/Non-edited/207.webp"},
   {name:"Dragon vs Bricks", path:"./Versions/Assets/Game Data/210.html", logo:"./Versions/Assets/Pictures/Non-edited/210.webp"},
@@ -1998,7 +1359,7 @@ const games = [
   {name:"Riddle Transfer 2", path:"./Versions/Assets/Game Data/293.html", logo:"./Versions/Assets/Pictures/Non-edited/293.webp"},
   {name:"Idle Dice", path:"./Versions/Assets/Game Data/294.html", logo:"./Versions/Assets/Pictures/Non-edited/294.webp"},
   {name:"Little Runmo", path:"./Versions/Assets/Game Data/302.html", logo:"./Versions/Assets/Pictures/Non-edited/302.webp"},
-  {name:"Territorial.io", path:"./Versions/Assets/Game Data/303.html", logo:"./Versions/Assets/Pictures/Non-edited/303.webp"},
+  {name:"Territorial.io", path:"./Versions/Assets/Game Data/303.html", logo:"./Versions/Assets/Pictures/Non-edited/303.webp", external:true},
   {name:"Alien Hominid", path:"./Versions/Assets/Game Data/304.html", logo:"./Versions/Assets/Pictures/Non-edited/304.webp"},
   {name:"Tanuki Sunset", path:"./Versions/Assets/Game Data/305.html", logo:"./Versions/Assets/Pictures/Non-edited/305.webp"},
   {name:"Shipo.io", path:"./Versions/Assets/Game Data/306.html", logo:"./Versions/Assets/Pictures/Non-edited/306.webp"},
@@ -2008,17 +1369,17 @@ const games = [
   {name:"BlackJack", path:"./Versions/Assets/Game Data/312.html", logo:"./Versions/Assets/Pictures/Non-edited/312.webp"},
   {name:"Minesweeper Mania", path:"./Versions/Assets/Game Data/313.html", logo:"./Versions/Assets/Pictures/Non-edited/313.webp"},
   {name:"Jelly Mario", path:"./Versions/Assets/Game Data/315.html", logo:"./Versions/Assets/Pictures/Non-edited/315.webp"},
-  {name:"Angry Birds Chrome", path:"./Versions/Assets/Game Data/316.html", logo:"./Versions/Assets/Pictures/Non-edited/316.webp"},
+  {name:"Angry Birds Chrome", path:"./Versions/Assets/Game Data/316.html", logo:"./Versions/Assets/Pictures/Non-edited/316.webp", external:true},
   {name:"sandspiel", path:"./Versions/Assets/Game Data/317.html", logo:"./Versions/Assets/Pictures/Non-edited/317.webp"},
-  {name:"Side Effects", path:"./Versions/Assets/Game Data/318.html", logo:"./Versions/Assets/Pictures/Non-edited/318.webp"},
+  {name:"Side Effects", path:"./Versions/Assets/Game Data/318.html", logo:"./Versions/Assets/Pictures/Non-edited/318.webp", external:true},
   {name:"Build a Queen", path:"./Versions/Assets/Game Data/319.html", logo:"./Versions/Assets/Pictures/Non-edited/319.webp"},
-  {name:"3D Bowling", path:"./Versions/Assets/Game Data/320.html", logo:"./Versions/Assets/Pictures/Non-edited/320.webp"},
-  {name:"Sushi Roll", path:"./Versions/Assets/Game Data/322.html", logo:"./Versions/Assets/Pictures/Non-edited/322.webp"},
-  {name:"Find the Alien", path:"./Versions/Assets/Game Data/323.html", logo:"./Versions/Assets/Pictures/Non-edited/323.webp"},
+  {name:"3D Bowling", path:"./Versions/Assets/Game Data/320.html", logo:"./Versions/Assets/Pictures/Non-edited/320.webp", external:true},
+  {name:"Sushi Roll", path:"./Versions/Assets/Game Data/322.html", logo:"./Versions/Assets/Pictures/Non-edited/322.webp", external:true},
+  {name:"Find the Alien", path:"./Versions/Assets/Game Data/323.html", logo:"./Versions/Assets/Pictures/Non-edited/323.webp", external:true},
   {name:"Kitchen Bazar", path:"./Versions/Assets/Game Data/325.html", logo:"./Versions/Assets/Pictures/Non-edited/325.webp"},
-  {name:"Pokey Ball", path:"./Versions/Assets/Game Data/326.html", logo:"./Versions/Assets/Pictures/Non-edited/326.webp"},
-  {name:"Slime.io", path:"./Versions/Assets/Game Data/327.html", logo:"./Versions/Assets/Pictures/Non-edited/327.webp"},
-  {name:"Om Nom Run", path:"./Versions/Assets/Game Data/328.html", logo:"./Versions/Assets/Pictures/Non-edited/328.webp"},
+  {name:"Pokey Ball", path:"./Versions/Assets/Game Data/326.html", logo:"./Versions/Assets/Pictures/Non-edited/326.webp", external:true},
+  {name:"Slime.io", path:"./Versions/Assets/Game Data/327.html", logo:"./Versions/Assets/Pictures/Non-edited/327.webp", external:true},
+  {name:"Om Nom Run", path:"./Versions/Assets/Game Data/328.html", logo:"./Versions/Assets/Pictures/Non-edited/328.webp", external:true},
   {name:"TileTopia", path:"./Versions/Assets/Game Data/329a.html", logo:"./Versions/Assets/Pictures/Non-edited/329.webp"},
   {name:"BitPlanes", path:"./Versions/Assets/Game Data/330.html", logo:"./Versions/Assets/Pictures/Non-edited/330.webp"},
   {name:"Crazy Cars", path:"./Versions/Assets/Game Data/331.html", logo:"./Versions/Assets/Pictures/Non-edited/331.webp"},
@@ -2063,7 +1424,7 @@ const games = [
   {name:"Destroy The Car 3D", path:"./Versions/Assets/Game Data/385.html", logo:"./Versions/Assets/Pictures/Non-edited/385.webp"},
   {name:"Draw Joust", path:"./Versions/Assets/Game Data/387.html", logo:"./Versions/Assets/Pictures/Non-edited/387.webp"},
   {name:"Evolving Bombs 3D", path:"./Versions/Assets/Game Data/388.html", logo:"./Versions/Assets/Pictures/Non-edited/388.webp"},
-  {name:"Fire and Frost Master", path:"./Versions/Assets/Game Data/389.html", logo:"./Versions/Assets/Pictures/Non-edited/389.webp"},
+  {name:"Fire and Frost Master", path:"./Versions/Assets/Game Data/389.html", logo:"./Versions/Assets/Pictures/Non-edited/389.webp", external:true},
   {name:"Fitness Empire", path:"./Versions/Assets/Game Data/390.html", logo:"./Versions/Assets/Pictures/Non-edited/390.webp"},
   {name:"Flick Goal", path:"./Versions/Assets/Game Data/391.html", logo:"./Versions/Assets/Pictures/Non-edited/391.webp"},
   {name:"Flip Master", path:"./Versions/Assets/Game Data/392.html", logo:"./Versions/Assets/Pictures/Non-edited/392.webp"},
@@ -2087,7 +1448,7 @@ const games = [
   {name:"Wall Crawler", path:"./Versions/Assets/Game Data/416.html", logo:"./Versions/Assets/Pictures/Non-edited/416.webp"},
   {name:"Weapon Craft Run", path:"./Versions/Assets/Game Data/418.html", logo:"./Versions/Assets/Pictures/Non-edited/418.webp"},
   {name:"Weapon Upgrade Rush", path:"./Versions/Assets/Game Data/419.html", logo:"./Versions/Assets/Pictures/Non-edited/419.webp"},
-  {name:"Weapon Scale", path:"./Versions/Assets/Game Data/420.html", logo:"./Versions/Assets/Pictures/Non-edited/420.webp"},
+  {name:"Weapon Scale", path:"./Versions/Assets/Game Data/420.html", logo:"./Versions/Assets/Pictures/Non-edited/420.webp", external:true},
   {name:"Rich Run 3D", path:"./Versions/Assets/Game Data/421.html", logo:"./Versions/Assets/Pictures/Non-edited/421.webp"},
   {name:"High Heels", path:"./Versions/Assets/Game Data/422.html", logo:"./Versions/Assets/Pictures/Non-edited/422.webp"},
   {name:"WebFishing", path:"./Versions/Assets/Game Data/423.html", logo:"./Versions/Assets/Pictures/Non-edited/423.webp"},
@@ -2105,7 +1466,7 @@ const games = [
   {name:"Infinimoes", path:"./Versions/Assets/Game Data/442.html", logo:"./Versions/Assets/Pictures/Non-edited/442.webp"},
   {name:"Adventure Drivers", path:"./Versions/Assets/Game Data/443.html", logo:"./Versions/Assets/Pictures/Non-edited/443.webp"},
   {name:"Ages of Conflict", path:"./Versions/Assets/Game Data/444.html", logo:"./Versions/Assets/Pictures/Non-edited/444.webp"},
-  {name:"Aquapark.io", path:"./Versions/Assets/Game Data/448.html", logo:"./Versions/Assets/Pictures/Non-edited/448.webp"},
+  {name:"Aquapark.io", path:"./Versions/Assets/Game Data/448.html", logo:"./Versions/Assets/Pictures/Non-edited/448.webp", external:true},
   {name:"Slender: The 8 Pages", path:"./Versions/Assets/Game Data/451.html", logo:"./Versions/Assets/Pictures/Non-edited/451.webp"},
   {name:"Station 141", path:"./Versions/Assets/Game Data/452.html", logo:"./Versions/Assets/Pictures/Non-edited/452.webp"},
   {name:"BLOODMONEY!", path:"./Versions/Assets/Game Data/454.html", logo:"./Versions/Assets/Pictures/Non-edited/454.webp"},
@@ -2147,7 +1508,7 @@ const games = [
   {name:"Friday Night Funkin': 17 Bucks: Floor 1", path:"./Versions/Assets/Game Data/498.html", logo:"./Versions/Assets/Pictures/Non-edited/498.webp"},
   {name:"Friday Night Funkin': FIRE IN THE HOLE: Lobotomy Dash Funkin'", path:"./Versions/Assets/Game Data/499.html", logo:"./Versions/Assets/Pictures/Non-edited/499.webp"},
   {name:"Friday Night Funkin': TWIDDLEFINGER", path:"./Versions/Assets/Game Data/500.html", logo:"./Versions/Assets/Pictures/Non-edited/500.webp"},
-  {name:"Stick With It", path:"./Versions/Assets/Game Data/502-fixed.html", logo:"./Versions/Assets/Pictures/Non-edited/502.webp"},
+  {name:"Stick With It", path:"./Versions/Assets/Game Data/502-fixed.html", logo:"./Versions/Assets/Pictures/Non-edited/502.webp", external:true},
   {name:"Five Nights at Candy's", path:"./Versions/Assets/Game Data/503.html", logo:"./Versions/Assets/Pictures/Non-edited/503.webp"},
   {name:"Five Nights at Candy's 2", path:"./Versions/Assets/Game Data/504.html", logo:"./Versions/Assets/Pictures/Non-edited/504.webp"},
   {name:"Pokemon Red", path:"./Versions/Assets/Game Data/505.html", logo:"./Versions/Assets/Pictures/Non-edited/505.webp"},
@@ -2166,12 +1527,12 @@ const games = [
   {name:"Bad Monday Simulator", path:"./Versions/Assets/Game Data/522.html", logo:"./Versions/Assets/Pictures/Non-edited/522.webp"},
   {name:"Touhou Mother", path:"./Versions/Assets/Game Data/523-f.html", logo:"./Versions/Assets/Pictures/Non-edited/523.webp"},
   {name:"Friday Night Funkin': Darkness Takeover", path:"./Versions/Assets/Game Data/525.html", logo:"./Versions/Assets/Pictures/Non-edited/525.webp"},
-  {name:"SpongeBob SquarePants: Land Ho!", path:"./Versions/Assets/Game Data/526.html", logo:"./Versions/Assets/Pictures/Non-edited/526.webp"},
-  {name:"SpongeBob SquarePants: Sandy's Sponge Stacker", path:"./Versions/Assets/Game Data/529.html", logo:"./Versions/Assets/Pictures/Non-edited/529.webp"},
+  {name:"SpongeBob SquarePants: Land Ho!", path:"./Versions/Assets/Game Data/526.html", logo:"./Versions/Assets/Pictures/Non-edited/526.webp", external:true},
+  {name:"SpongeBob SquarePants: Sandy's Sponge Stacker", path:"./Versions/Assets/Game Data/529.html", logo:"./Versions/Assets/Pictures/Non-edited/529.webp", external:true},
   {name:"SpongeBob SquarePants: WereSquirrel", path:"./Versions/Assets/Game Data/532.html", logo:"./Versions/Assets/Pictures/Non-edited/532.webp"},
   {name:"Teen Titans GO!: Jump Jousts", path:"./Versions/Assets/Game Data/534.html", logo:"./Versions/Assets/Pictures/Non-edited/534.webp"},
   {name:"Chiikawa Puzzle", path:"./Versions/Assets/Game Data/539.html", logo:"./Versions/Assets/Pictures/Non-edited/539.webp"},
-  {name:"myTeardrop", path:"./Versions/Assets/Game Data/540.html", logo:"./Versions/Assets/Pictures/Non-edited/540.webp"},
+  {name:"myTeardrop", path:"./Versions/Assets/Game Data/540.html", logo:"./Versions/Assets/Pictures/Non-edited/540.webp", external:true},
   {name:"Friday Night Funkin': Pibby: Apocalypse", path:"./Versions/Assets/Game Data/541.html", logo:"./Versions/Assets/Pictures/Non-edited/541.webp"},
   {name:"Karlson", path:"./Versions/Assets/Game Data/542-a.html", logo:"./Versions/Assets/Pictures/Non-edited/542.webp"},
   {name:"Jelly Drift", path:"./Versions/Assets/Game Data/543-a.html", logo:"./Versions/Assets/Pictures/Non-edited/543.webp"},
@@ -2179,7 +1540,7 @@ const games = [
   {name:"Clash Of Vikings", path:"./Versions/Assets/Game Data/545.html", logo:"./Versions/Assets/Pictures/Non-edited/545.webp"},
   {name:"Recoil", path:"./Versions/Assets/Game Data/546.html", logo:"./Versions/Assets/Pictures/Non-edited/546.webp"},
   {name:"Sonic the Hedgehog 2: Community's Cut", path:"./Versions/Assets/Game Data/549.html", logo:"./Versions/Assets/Pictures/Non-edited/549.webp"},
-  {name:"Sonic the Hedgehog 3: Angel Island Remastered", path:"./Versions/Assets/Game Data/550.html", logo:"./Versions/Assets/Pictures/Non-edited/550.webp"},
+  {name:"Sonic the Hedgehog 3: Angel Island Remastered", path:"./Versions/Assets/Game Data/550.html", logo:"./Versions/Assets/Pictures/Non-edited/550.webp", external:true},
   {name:"Aviamasters", path:"./Versions/Assets/Game Data/552.html", logo:"./Versions/Assets/Pictures/Non-edited/552.webp"},
   {name:"Friday Night Funkin VS. KAPI", path:"./Versions/Assets/Game Data/555.html", logo:"./Versions/Assets/Pictures/Non-edited/555.webp"},
   {name:"Friday Night Funkin VS. Sky", path:"./Versions/Assets/Game Data/556.html", logo:"./Versions/Assets/Pictures/Non-edited/556.webp"},
@@ -2194,10 +1555,10 @@ const games = [
   {name:"Highway Racer 2 REMASTERED", path:"./Versions/Assets/Game Data/568.html", logo:"./Versions/Assets/Pictures/Non-edited/568.webp"},
   {name:"Hula Hoop Race", path:"./Versions/Assets/Game Data/569.html", logo:"./Versions/Assets/Pictures/Non-edited/569.webp"},
   {name:"Jelly Restaurant", path:"./Versions/Assets/Game Data/570.html", logo:"./Versions/Assets/Pictures/Non-edited/570.webp"},
-  {name:"Layers Roll", path:"./Versions/Assets/Game Data/571.html", logo:"./Versions/Assets/Pictures/Non-edited/571.webp"},
+  {name:"Layers Roll", path:"./Versions/Assets/Game Data/571.html", logo:"./Versions/Assets/Pictures/Non-edited/571.webp", external:true},
   {name:"Lazy Jumper", path:"./Versions/Assets/Game Data/572.html", logo:"./Versions/Assets/Pictures/Non-edited/572.webp"},
-  {name:"Man Runner 2048", path:"./Versions/Assets/Game Data/573.html", logo:"./Versions/Assets/Pictures/Non-edited/573.webp"},
-  {name:"Pottery Master", path:"./Versions/Assets/Game Data/574.html", logo:"./Versions/Assets/Pictures/Non-edited/574.webp"},
+  {name:"Man Runner 2048", path:"./Versions/Assets/Game Data/573.html", logo:"./Versions/Assets/Pictures/Non-edited/573.webp", external:true},
+  {name:"Pottery Master", path:"./Versions/Assets/Game Data/574.html", logo:"./Versions/Assets/Pictures/Non-edited/574.webp", external:true},
   {name:"Sky Riders", path:"./Versions/Assets/Game Data/576.html", logo:"./Versions/Assets/Pictures/Non-edited/576.webp"},
   {name:"Super Star Car", path:"./Versions/Assets/Game Data/579.html", logo:"./Versions/Assets/Pictures/Non-edited/579.webp"},
   {name:"BuildNow.gg", path:"./Versions/Assets/Game Data/581.html", logo:"./Versions/Assets/Pictures/Non-edited/581.webp"},
@@ -2208,7 +1569,7 @@ const games = [
   {name:"Newgrounds Rumble", path:"./Versions/Assets/Game Data/587.html", logo:"./Versions/Assets/Pictures/Non-edited/587.webp"},
   {name:"Super Mario 64", path:"./Versions/Assets/Game Data/588.html", logo:"./Versions/Assets/Pictures/Non-edited/588.webp"},
   {name:"Sonic CD", path:"./Versions/Assets/Game Data/589-f.html", logo:"./Versions/Assets/Pictures/Non-edited/589.webp"},
-  {name:"Sonic Mania", path:"./Versions/Assets/Game Data/590-f.html", logo:"./Versions/Assets/Pictures/Non-edited/590.webp"},
+  {name:"Sonic Mania", path:"./Versions/Assets/Game Data/590-f.html", logo:"./Versions/Assets/Pictures/Non-edited/590.webp", external:true},
   {name:"Slime Rancher", path:"./Versions/Assets/Game Data/591-awe.html", logo:"./Versions/Assets/Pictures/Non-edited/591.webp"},
   {name:"Pac Man World", path:"./Versions/Assets/Game Data/592.html", logo:"./Versions/Assets/Pictures/Non-edited/592.webp"},
   {name:"Pac Man World 2", path:"./Versions/Assets/Game Data/593-f.html", logo:"./Versions/Assets/Pictures/Non-edited/593.webp"},
@@ -2229,7 +1590,7 @@ const games = [
   {name:"The Legend of Zelda Ocarina of Time", path:"./Versions/Assets/Game Data/611.html", logo:"./Versions/Assets/Pictures/Non-edited/611.webp"},
   {name:"The Legend of Zelda Majora's Mask", path:"./Versions/Assets/Game Data/612.html", logo:"./Versions/Assets/Pictures/Non-edited/612.webp"},
   {name:"Friday Night Funkin' Drop and Roll, but Playable", path:"./Versions/Assets/Game Data/613.html", logo:"./Versions/Assets/Pictures/Non-edited/613.webp"},
-  {name:"Toy Rider", path:"./Versions/Assets/Game Data/614.html", logo:"./Versions/Assets/Pictures/Non-edited/614.webp"},
+  {name:"Toy Rider", path:"./Versions/Assets/Game Data/614.html", logo:"./Versions/Assets/Pictures/Non-edited/614.webp", external:true},
   {name:"Friday Night Funkin Vs. Dave and Bambi v3", path:"./Versions/Assets/Game Data/615-a.html", logo:"./Versions/Assets/Pictures/Non-edited/615.webp"},
   {name:"Friday Night Funkin’ Wednesday's Infidelity", path:"./Versions/Assets/Game Data/616.html", logo:"./Versions/Assets/Pictures/Non-edited/616.webp"},
   {name:"FNF vs Bob v2.0 (Bob’s Onslaught)", path:"./Versions/Assets/Game Data/618.html", logo:"./Versions/Assets/Pictures/Non-edited/618.webp"},
@@ -2263,11 +1624,11 @@ const games = [
   {name:"Midnight Shift", path:"./Versions/Assets/Game Data/658.html", logo:"./Versions/Assets/Pictures/Non-edited/658.webp"},
   {name:"Orange Roulette", path:"./Versions/Assets/Game Data/659.html", logo:"./Versions/Assets/Pictures/Non-edited/659.webp"},
   {name:"Please Dont Touch Anything", path:"./Versions/Assets/Game Data/660.html", logo:"./Versions/Assets/Pictures/Non-edited/660.webp"},
-  {name:"Tall.io", path:"./Versions/Assets/Game Data/664.html", logo:"./Versions/Assets/Pictures/Non-edited/664.webp"},
+  {name:"Tall.io", path:"./Versions/Assets/Game Data/664.html", logo:"./Versions/Assets/Pictures/Non-edited/664.webp", external:true},
   {name:"Match Triple 3D", path:"./Versions/Assets/Game Data/665.html", logo:"./Versions/Assets/Pictures/Non-edited/665.webp"},
   {name:"In Stars and Time", path:"./Versions/Assets/Game Data/667-fix.html", logo:"./Versions/Assets/Pictures/Non-edited/667.webp"},
   {name:"Gorilla Tag", path:"./Versions/Assets/Game Data/668-fix2.html", logo:"./Versions/Assets/Pictures/Non-edited/668.webp"},
-  {name:"Terraria", path:"./Versions/Assets/Game Data/669.html", logo:"./Versions/Assets/Pictures/Non-edited/669.webp"},
+  {name:"Terraria", path:"./Versions/Assets/Game Data/669.html", logo:"./Versions/Assets/Pictures/Non-edited/669.webp", external:true},
   {name:"Raldi's Crackhouse", path:"./Versions/Assets/Game Data/670.html", logo:"./Versions/Assets/Pictures/Non-edited/670.webp"},
   {name:"We Become What We Behold", path:"./Versions/Assets/Game Data/671.html", logo:"./Versions/Assets/Pictures/Non-edited/671.webp"},
   {name:"A Difficult Game About Climbing", path:"./Versions/Assets/Game Data/672-2.html", logo:"./Versions/Assets/Pictures/Non-edited/672.webp"},
@@ -2290,7 +1651,7 @@ const games = [
   {name:"Friday Night Funkin': AKAGE", path:"./Versions/Assets/Game Data/690.html", logo:"./Versions/Assets/Pictures/Non-edited/690.webp"},
   {name:"Friday Night Funkin': Heartbreak Havoc [Vs. Sky: REDUX]", path:"./Versions/Assets/Game Data/691.html", logo:"./Versions/Assets/Pictures/Non-edited/691.webp"},
   {name:"Kirby ~ Soft & Wet", path:"./Versions/Assets/Game Data/692.html", logo:"./Versions/Assets/Pictures/Non-edited/692.webp"},
-  {name:"Half Life: Opposing Force", path:"./Versions/Assets/Game Data/693.html", logo:"./Versions/Assets/Pictures/Non-edited/693.webp"},
+  {name:"Half Life: Opposing Force", path:"./Versions/Assets/Game Data/693.html", logo:"./Versions/Assets/Pictures/Non-edited/693.webp", external:true},
   {name:"Pokemon Firered", path:"./Versions/Assets/Game Data/694.html", logo:"./Versions/Assets/Pictures/Non-edited/694.webp"},
   {name:"Duck Life 8", path:"./Versions/Assets/Game Data/695.html", logo:"./Versions/Assets/Pictures/Non-edited/695.webp"},
   {name:"Pokemon HeartGold", path:"./Versions/Assets/Game Data/696.html", logo:"./Versions/Assets/Pictures/Non-edited/696.webp"},
@@ -2302,7 +1663,7 @@ const games = [
   {name:"Iron Lung", path:"./Versions/Assets/Game Data/705-fix.html", logo:"./Versions/Assets/Pictures/Non-edited/705.webp"},
   {name:"Traffic Racer", path:"./Versions/Assets/Game Data/707-fix.html", logo:"./Versions/Assets/Pictures/Non-edited/707.webp"},
   {name:"Survivor.io", path:"./Versions/Assets/Game Data/709-fixagain.html", logo:"./Versions/Assets/Pictures/Non-edited/709.webp"},
-  {name:"Monkey Mart",path:"Versions/Assets/Game Data/monkeymart/index.html", logo:"Versions/Assets/Pictures/Non-edited/monkeymart-n.avif"},
+  {name:"Monkey Mart",path:"Versions/Assets/Game Data/Monkey Mart.html", logo:"Versions/Assets/Pictures/Non-edited/monkeymart-n.avif"},
   {name:"Antonblast", path:"./Versions/Assets/Game Data/711.html", logo:"./Versions/Assets/Pictures/Non-edited/711.webp"},
   {name:"Jumbo Mario", path:"./Versions/Assets/Game Data/712-f.html", logo:"./Versions/Assets/Pictures/Non-edited/712.webp"},
   {name:"Friday Night Funkin vs Tabi", path:"./Versions/Assets/Game Data/714.html", logo:"./Versions/Assets/Pictures/Non-edited/714.webp"},
@@ -2327,7 +1688,7 @@ const games = [
   {name:"Christmas Massacre", path:"./Versions/Assets/Game Data/734.html", logo:"./Versions/Assets/Pictures/Non-edited/734.webp"},
   {name:"Famidash", path:"./Versions/Assets/Game Data/735.html", logo:"./Versions/Assets/Pictures/Non-edited/735.webp"},
   {name:"Super Mario Bros. Remastered", path:"./Versions/Assets/Game Data/736.html", logo:"./Versions/Assets/Pictures/Non-edited/736.webp"},
-  {name:"Saihate Station (さいはて駅)", path:"./Versions/Assets/Game Data/737.html", logo:"./Versions/Assets/Pictures/Non-edited/737.webp"},
+  {name:"Saihate Station (さいはて駅)", path:"./Versions/Assets/Game Data/737.html", logo:"./Versions/Assets/Pictures/Non-edited/737.webp", external:true},
   {name:"Dumb Ways to Die", path:"./Versions/Assets/Game Data/738-u.html", logo:"./Versions/Assets/Pictures/Non-edited/738.webp"},
   {name:"Bart Blast", path:"./Versions/Assets/Game Data/740.html", logo:"./Versions/Assets/Pictures/Non-edited/740.webp"},
   {name:"Resident Evil", path:"./Versions/Assets/Game Data/741.html", logo:"./Versions/Assets/Pictures/Non-edited/741.webp"},
@@ -2341,7 +1702,7 @@ const games = [
   {name:"Super Monkey Ball 1&2", path:"./Versions/Assets/Game Data/749.html", logo:"./Versions/Assets/Pictures/Non-edited/749.webp"},
   {name:"Bad Piggies", path:"./Versions/Assets/Game Data/752.html", logo:"./Versions/Assets/Pictures/Non-edited/752.webp"},
   {name:"Breaklock", path:"./Versions/Assets/Game Data/753.html", logo:"./Versions/Assets/Pictures/Non-edited/753.webp"},
-  {name:"Minecraft Pocket Edition", path:"./Versions/Assets/Game Data/754.html", logo:"./Versions/Assets/Pictures/Non-edited/754.webp"},
+  {name:"Minecraft Pocket Edition", path:"./Versions/Assets/Game Data/754.html", logo:"./Versions/Assets/Pictures/Non-edited/754.webp", external:true},
   {name:"Witch's Heart", path:"./Versions/Assets/Game Data/756-f.html", logo:"./Versions/Assets/Pictures/Non-edited/756.webp"},
   {name:"Ultrapool", path:"./Versions/Assets/Game Data/757.html", logo:"./Versions/Assets/Pictures/Non-edited/757.webp"},
   {name:"CaseOh's Basics in Eating and Fast Food", path:"./Versions/Assets/Game Data/758a.html", logo:"./Versions/Assets/Pictures/Non-edited/758.webp"},
@@ -2350,12 +1711,12 @@ const games = [
   {name:"FISH", path:"./Versions/Assets/Game Data/761.html", logo:"./Versions/Assets/Pictures/Non-edited/761.webp"},
   {name:"Cheese Rolling", path:"./Versions/Assets/Game Data/762.html", logo:"./Versions/Assets/Pictures/Non-edited/762.webp"},
   {name:"Flying Gorilla 3D", path:"./Versions/Assets/Game Data/763.html", logo:"./Versions/Assets/Pictures/Non-edited/763.webp"},
-  {name:"Five Night's at Shrek's Hotel", path:"./Versions/Assets/Game Data/764.html", logo:"./Versions/Assets/Pictures/Non-edited/764.webp"},
+  {name:"Five Night's at Shrek's Hotel", path:"./Versions/Assets/Game Data/764.html", logo:"./Versions/Assets/Pictures/Non-edited/764.webp", external:true},
   {name:"Scary Shawarma Kiosk: the ANOMALY", path:"./Versions/Assets/Game Data/765.html", logo:"./Versions/Assets/Pictures/Non-edited/765.webp"},
   {name:"Suika Game", path:"./Versions/Assets/Game Data/766.html", logo:"./Versions/Assets/Pictures/Non-edited/766.webp"},
   {name:"Stick Slasher", path:"./Versions/Assets/Game Data/767.html", logo:"./Versions/Assets/Pictures/Non-edited/767.webp"},
   {name:"Stickman Duel", path:"./Versions/Assets/Game Data/769.html", logo:"./Versions/Assets/Pictures/Non-edited/769.webp"},
-  {name:"Sonic Robo Blast 2", path:"./Versions/Assets/Game Data/770-update.html", logo:"./Versions/Assets/Pictures/Non-edited/770.webp"},
+  {name:"Sonic Robo Blast 2", path:"./Versions/Assets/Game Data/770-update.html", logo:"./Versions/Assets/Pictures/Non-edited/770.webp", external:true},
   {name:"Sam & Max Hit the Road", path:"./Versions/Assets/Game Data/772.html", logo:"./Versions/Assets/Pictures/Non-edited/772.webp"},
   {name:"Mountain Bike Racer", path:"./Versions/Assets/Game Data/774.html", logo:"./Versions/Assets/Pictures/Non-edited/774.webp"},
   {name:"Bart Bash", path:"./Versions/Assets/Game Data/775.html", logo:"./Versions/Assets/Pictures/Non-edited/775.webp"},
@@ -2368,7 +1729,7 @@ const games = [
   {name:"Geometry Dash", path:"./Versions/Assets/Game Data/geometrydash/index.html", logo:"./Versions/Assets/Pictures/Non-edited/785.webp"},
   {name:"BeatBlock", path:"./Versions/Assets/Game Data/787.html", logo:"./Versions/Assets/Pictures/Non-edited/787.webp"},
   {name:"Stardew Valley", path:"./Versions/Assets/Game Data/789-fix.html", logo:"./Versions/Assets/Pictures/Non-edited/789.webp"},
-  {name:"Who's Your Daddy", path:"./Versions/Assets/Game Data/791.html", logo:"./Versions/Assets/Pictures/Non-edited/791.webp"},
+  {name:"Who's Your Daddy", path:"./Versions/Assets/Game Data/791.html", logo:"./Versions/Assets/Pictures/Non-edited/791.webp", external:true},
   {name:"Escape Road 3", path:"./Versions/Assets/Game Data/792.html", logo:"./Versions/Assets/Pictures/Non-edited/792.webp"},
   {name:"Lethal Ape", path:"./Versions/Assets/Game Data/793.html", logo:"./Versions/Assets/Pictures/Non-edited/793.webp"},
   {name:"UvuvwevwevweOnyetenvewveUgwemubwemOssas", path:"./Versions/Assets/Game Data/795.html", logo:"./Versions/Assets/Pictures/Non-edited/795.webp"},
@@ -2424,7 +1785,7 @@ let panicKey = localStorage.getItem("mathmaster_panic_key") || "`";
 let inGamePanicKey = localStorage.getItem("mathmaster_ingame_panic_key") || "]"; 
 let panicURL = localStorage.getItem("mathmaster_panic_url") || "https://www.google.com";
 let customTitle = localStorage.getItem("mathmaster_title") || "Math Master";
-let customFavicon = localStorage.getItem("mathmaster_favicon") || "Versions/Assets/Pictures/Non-edited/Math-n.png";
+let customFavicon = localStorage.getItem("mathmaster_favicon") || "Versions/Assets/Pictures/Non-edited/Math-n.webp";
 
 function changeFavicon(src) {
     const oldLink = document.getElementById("favicon");
@@ -2439,7 +1800,7 @@ function changeFavicon(src) {
 function applyTabIdentity() {
     if (isCanvasMode) {
         document.title = "Quizzes 2";
-        changeFavicon("Versions/Assets/Pictures/Non-edited/canvas-n.png");
+        changeFavicon("Versions/Assets/Pictures/Non-edited/canvas-n.webp");
     } else {
         document.title = customTitle;
         changeFavicon(customFavicon);
@@ -2569,7 +1930,13 @@ document.addEventListener("keydown", (e) => {
         if (viewerElement && viewerElement.style.display === "flex" && typeof currentSrc !== 'undefined') {
             const mappings = JSON.parse(localStorage.getItem("mathmaster_game_panic_maps") || "{}");
             if (mappings[currentSrc]) {
-                loadGame(mappings[currentSrc]);
+                const panicTarget = mappings[currentSrc];
+                if (_isSocialEmbed(panicTarget)) {
+                    gameFrameElement.removeAttribute('sandbox');
+                } else {
+                    gameFrameElement.setAttribute('sandbox', GAME_SANDBOX);
+                }
+                gameFrameElement.src = panicTarget;
             }
         }
     }
@@ -2585,8 +1952,42 @@ document.addEventListener("keydown", (e) => {
     }
 });
 
+function cloakDoc() {
+    const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const iconElement = document.getElementById("favicon");
+    return `
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>${esc(document.title)}</title>
+            <link rel="icon" type="image/png" href="${esc(iconElement ? iconElement.href : "")}">
+            <style>
+                body { margin: 0; overflow: hidden; background: #000; }
+                iframe { width: 100vw; height: 100vh; border: none; margin: 0; display: block; }
+            </style>
+        </head>
+        <body>
+            <iframe src="${esc(window.location.href)}"></iframe>
+        </body>
+        </html>
+    `;
+}
+
 function openAboutBlank() {
-    console.warn('Opening this app in a new tab is disabled. Games stay inside the sandboxed viewer.');
+    let win = window.open('about:blank', '_blank');
+    if (!win) return alert("Please allow pop-ups for this site!");
+
+    win.document.write(cloakDoc());
+    
+    win.document.close();
+    window.location.replace('https://classroom.google.com'); 
+}
+
+function openBlob() {
+    const url = URL.createObjectURL(new Blob([cloakDoc()], { type: 'text/html' }));
+    const win = window.open(url, '_blank');
+    if (!win) { URL.revokeObjectURL(url); return alert("Please allow pop-ups for this site!"); }
+    window.location.replace('https://classroom.google.com');
 }
 
 function resolveGameUrl(rawUrl) {
@@ -2618,7 +2019,7 @@ async function importGameCollection() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    importGameCollection();
+    if (window.LudusNet && LudusNet.light) window.__collectionPending = true; else importGameCollection();
 });
 
 const gameIframe = document.getElementById("gameFrame");
@@ -2649,7 +2050,13 @@ if (gameIframe) {
                 if (e.key === inGamePanicKey) {
                     const mappings = JSON.parse(localStorage.getItem("mathmaster_game_panic_maps") || "{}");
                     if (typeof currentSrc !== 'undefined' && mappings[currentSrc]) {
-                        loadGame(mappings[currentSrc]);
+                        const panicTarget = mappings[currentSrc];
+                        if (_isSocialEmbed(panicTarget)) {
+                            gameIframe.removeAttribute('sandbox');
+                        } else {
+                            gameIframe.setAttribute('sandbox', GAME_SANDBOX);
+                        }
+                        gameIframe.src = panicTarget;
                     }
                 }
             });
@@ -2716,6 +2123,14 @@ function switchSection(targetAppId, clickedBtn) {
         return;
     }
 
+    const previousSection = document.querySelector('.app-section.active-section');
+    _idleOnSectionChange(previousSection?.id, targetAppId);
+
+    if (targetAppId === 'app-games' && window.__collectionPending) { window.__collectionPending = false; importGameCollection(); }
+
+    // Home closes the game that is open, so it does not keep running in the background.
+    if (targetAppId === 'app-home' && typeof goHome === 'function' && typeof viewer !== 'undefined' && viewer && viewer.style.display !== 'none') goHome();
+
     const allSections = document.querySelectorAll('.app-section');
     allSections.forEach(section => {
         section.classList.remove('active-section');
@@ -2727,14 +2142,8 @@ function switchSection(targetAppId, clickedBtn) {
         targetSection.classList.add('active-section');
         targetSection.style.display = 'block';
 
-        // LAZY LOAD LOGIC — apply the appropriate sandbox *before* setting src
-        // so the attribute is present when the browser first navigates the frame.
+        // LAZY LOAD LOGIC ADDED HERE:
         const frame = targetSection.querySelector('.app-frame');
-        if (frame && frame.getAttribute('data-src') && frame.tagName === 'IFRAME') {
-            // Proxy gets slightly wider permissions; everything else uses APP_SANDBOX.
-            const sandboxTokens = (targetAppId === 'app-proxy') ? PROXY_SANDBOX : APP_SANDBOX;
-            frame.setAttribute('sandbox', sandboxTokens);
-        }
         if (frame && frame.getAttribute('data-src')) {
             if (frame.tagName === 'OBJECT') {
                 if (frame.data.includes('about:blank')) frame.data = frame.getAttribute('data-src');
@@ -2870,8 +2279,6 @@ function launchDropdownVersion() {
     const overlay = document.getElementById('versionRunnerOverlay');
     const versionFrame = document.getElementById('versionFrame');
     
-    // Sandbox before src so the attribute is set on the first navigation.
-    versionFrame.setAttribute('sandbox', APP_SANDBOX);
     versionFrame.src = url;
     overlay.style.display = 'block';
 }
@@ -2902,8 +2309,6 @@ function launchSelectedVersion() {
     const overlay = document.getElementById('versionRunnerOverlay');
     const versionFrame = document.getElementById('versionFrame');
     
-    // Sandbox before src so the attribute is set on the first navigation.
-    versionFrame.setAttribute('sandbox', APP_SANDBOX);
     versionFrame.src = url;
     overlay.style.display = 'block';
     
@@ -2915,7 +2320,7 @@ function exitVersion() {
     const versionFrame = document.getElementById('versionFrame');
     
     overlay.style.display = 'none';
-    versionFrame.src = '';
+    versionFrame.src = 'about:blank'; // Kill immediately
     
     document.body.style.overflow = 'auto';
 }
@@ -2962,10 +2367,23 @@ function triggerV3Intro() {
     }, 2200); 
 }
 
+// Light mode: game pictures are not downloaded (a plain tile is shown) until the person taps "Load pictures".
+const _gamePicture = (src, style) => (window.LudusNet && LudusNet.light && !LudusNet.images)
+    ? '<div class="card-noimg"' + (style ? ' style="' + style + '"' : '') + '></div>'
+    : '<img src="' + src + '" loading="lazy" decoding="async"' + (style ? ' style="' + style + '"' : '') + '>';
 async function renderGamesGrid() {
     const gridEl = document.getElementById("gameGrid");
     if (!gridEl) return;
     gridEl.innerHTML = "";
+    const _bar = document.getElementById('lightImgBar');
+    if (window.LudusNet && LudusNet.light && !LudusNet.images) {
+        if (!_bar && gridEl.parentNode) {
+            const bar = document.createElement('div'); bar.id = 'lightImgBar'; bar.className = 'light-img-bar';
+            bar.innerHTML = '<span>Light mode: pictures are off to save data.</span><button type="button">Load pictures</button>';
+            bar.querySelector('button').onclick = () => { LudusNet.images = true; renderGamesGrid(); };
+            gridEl.parentNode.insertBefore(bar, gridEl);
+        }
+    } else if (_bar) _bar.remove();
     if (window.__gameGridObserver) { window.__gameGridObserver.disconnect(); window.__gameGridObserver = null; }
     if (window.__gameGridSentinel && window.__gameGridSentinel.parentNode) {
         window.__gameGridSentinel.parentNode.removeChild(window.__gameGridSentinel);
@@ -2980,41 +2398,40 @@ async function renderGamesGrid() {
     const isPremium = localStorage.getItem('mathmaster_premium') === 'true';
     const unlocked = (typeof isSecretUnlocked === 'function' ? isSecretUnlocked() : false) || isPremium;
 
-    const sortMethod = sortDropdown ? sortDropdown.value : 'default';
+    const sortMethod = sortDropdown ? sortDropdown.value : 'az';
     const filterMethod = filterDropdown ? filterDropdown.value : 'all';
     const searchText = srchInput ? srchInput.value.toLowerCase().trim() : '';
 
     // Render helper
     function appendGameCard(g, isLocked = false) {
-        // If unavailable (TikTok, Instagram), show info card instead
-        if (g.unavailable) {
-            const c = document.createElement("div");
-            c.className = "card";
-            c.style.border = `2px solid ${g.appColor || 'rgba(255,255,255,0.2)'}`;
-            c.style.position = "relative";
-            c.innerHTML = `
-                <img src="${g.logo}" loading="lazy" decoding="async" style="opacity: 0.35;">
-                <h3 style="color: rgba(255,255,255,0.5);">${g.name}</h3>
-                <button class="btn" onclick="alert('${(g.unavailableMsg || 'Not available in this build. Visit the main Ludus domain.').replace(/'/g, "\\'")}');"
-                    style="background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.5); border: 1px solid rgba(255,255,255,0.15); cursor: default; font-size: 11px; padding: 6px 10px;">
-                    Unavailable in Local Build
-                </button>
-            `;
-            gridEl.appendChild(c);
-            return;
-        }
-
         const c = document.createElement("div");
         c.className = "card";
         
         if (g.secret) c.style.border = "1px solid var(--accent-color)"; 
         if (g.isApp) c.style.border = `2px solid ${g.appColor || '#fff'}`;
 
-        // Normal Render
-        c.innerHTML = `<img src="${g.logo}" loading="lazy" decoding="async"><h3>${g.name}</h3>`;
-        // Every playable entry stays in the in-app sandbox. This also covers
-        // dynamically imported entries that previously requested a new tab.
-        c.innerHTML += `<button class="btn" onclick="loadGameSafe('${g.path}')">Play</button>`;
+if (isLocked) {
+            // Render Locked State
+            c.style.position = "relative";
+            const lockedImg = _gamePicture(g.logo, "opacity: 0.4;");
+            c.innerHTML = `
+                <div style="position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.6); padding: 5px; border-radius: 6px; backdrop-filter: blur(4px);">
+                    <svg fill="none" height="16" stroke="#FFD700" stroke-width="2" viewBox="0 0 24 24" width="16"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                </div>
+                ${lockedImg}
+                <h3 style="color: rgba(255,255,255,0.5);">${g.name}</h3>
+                <button class="btn" onclick="handlePremiumUpgradeClick(event)" style="background: rgba(255,215,0,0.2); color: #FFD700; border: 1px solid rgba(255,215,0,0.4);">Unlock</button>
+            `;
+        } else {
+            // Normal Render
+            const cardImg = _gamePicture(g.logo, "");
+            c.innerHTML = `${cardImg}<h3>${g.name}</h3>`;
+            c.innerHTML += g.external 
+                ? `<button class="btn" onclick="window.open('${g.path}','_blank')">Open</button>`
+                : g.newtab
+                    ? `<button class="btn" onclick="window.open('${g.path}','_blank')" title="Opens in a new tab">Open in Tab</button>`
+                    : `<button class="btn" onclick="loadGameSafe('${g.path}')">Play</button>`;
+        }
         gridEl.appendChild(c);
     }
     
@@ -3022,7 +2439,7 @@ async function renderGamesGrid() {
     if (typeof getCustomGames === 'function') {
         const customGames = await getCustomGames();
         if (customGames && customGames.length > 0) {
-            const controllerIcon = "Versions/Assets/Pictures/Non-edited/Placeholder.png";
+            const controllerIcon = "Versions/Assets/Pictures/Non-edited/Placeholder.webp";
             for (const cg of customGames) {
                 let rawName = cg.name || "Custom Game";
                 const displayName = rawName.split('/').pop().replace(/\.html$/i, '').trim(); 
@@ -3032,7 +2449,7 @@ async function renderGamesGrid() {
                 const c = document.createElement("div");
                 c.className = "card";
                 c.style.border = "1px dashed var(--accent-color)"; 
-                c.innerHTML = `<img src="${controllerIcon}" loading="lazy" decoding="async" style="object-fit: contain; padding: 10px;"><h3>${displayName}</h3>`;
+                c.innerHTML = _gamePicture(controllerIcon, "object-fit: contain; padding: 10px;") + `<h3>${displayName}</h3>`;
                 
                 const playBtn = document.createElement("button");
                 playBtn.className = "btn";
@@ -3047,12 +2464,14 @@ async function renderGamesGrid() {
         }
     }
 
-    // Only render secret/premium games if the user is unlocked; skip entirely otherwise
+    // Pass the lock state into the secret games rendering
+    // Only render secret games at all once unlocked — no teaser/locked
+    // cards for non-premium, non-password-unlocked users.
     if (unlocked) {
         let secretGames = games.filter(g => g.secret);
         secretGames.forEach(g => {
             if (searchText && !g.name.toLowerCase().includes(searchText)) return;
-            appendGameCard(g, false);
+            appendGameCard(g);
         });
     }
 
@@ -3074,10 +2493,8 @@ async function renderGamesGrid() {
         standardGames = standardGames.filter(g => favoriteGames.includes(g.path));
     }
 
-    // Apply Standard Sort
-    if (sortMethod === 'az') {
-        standardGames.sort((a, b) => a.name.localeCompare(b.name));
-    } else if (sortMethod === 'recent') {
+    // Apply Standard Sort (A-Z is the default whenever "Recent" isn't picked)
+    if (sortMethod === 'recent') {
         const recent = JSON.parse(localStorage.getItem('mathmaster_recent')) || [];
         standardGames.sort((a, b) => {
             let idxA = recent.indexOf(a.path);
@@ -3086,6 +2503,8 @@ async function renderGamesGrid() {
             if (idxB === -1) idxB = 99999;
             return idxA - idxB;
         });
+    } else {
+        standardGames.sort((a, b) => a.name.localeCompare(b.name));
     }
 
     // --- Lazy-batch render: only build cards (and fire their <img> requests)
@@ -3132,7 +2551,7 @@ function initGameFilters() {
     const srchInput = document.getElementById('searchInput');
 
     const savedFilter = localStorage.getItem('mathmaster_default_filter') || 'all';
-    const savedSort = localStorage.getItem('mathmaster_default_sort') || 'default';
+    const savedSort = localStorage.getItem('mathmaster_default_sort') || 'az';
 
     if (filterDropdown) {
         filterDropdown.value = savedFilter;
@@ -3159,7 +2578,7 @@ function initGameFilters() {
 
 function syncSettingsUI() {
     const filter = localStorage.getItem('mathmaster_default_filter') || 'all';
-    const sort = localStorage.getItem('mathmaster_default_sort') || 'default';
+    const sort = localStorage.getItem('mathmaster_default_sort') || 'az';
     
     const setFilter = document.getElementById('settingsDefaultFilter');
     const setSort = document.getElementById('settingsDefaultSort');
@@ -3188,6 +2607,28 @@ document.addEventListener('DOMContentLoaded', initGameFilters);
 
 // Settings > Viewing Controls > Movie Player
 function saveCinemaDockSetting(moves) { try { localStorage.setItem('ludus_cinema_dock', moves ? 'true' : 'false'); } catch (e) {} }
+// Phones open the mobile proxy (p/mobile.html, a separate file); everything else keeps the desktop proxy (p/index.html).
+document.addEventListener('DOMContentLoaded', () => {
+    try {
+        const frame = document.getElementById('proxyFrame');
+        if (frame && window.matchMedia('(pointer: coarse) and (max-width: 820px)').matches && frame.getAttribute('data-src') === 'p/index.html') frame.setAttribute('data-src', 'p/mobile.html');
+    } catch (e) {}
+});
+
+// Settings > Viewing Controls > Connection (Auto / Light / Full). LudusNet is created by the first script in index.html.
+function saveDataMode(value) {
+    try { localStorage.setItem('ludus_data_mode', value); localStorage.removeItem('ludus_slow_boot'); } catch (e) {}
+    const note = document.getElementById('settingsDataModeNote'), button = document.getElementById('settingsDataModeReload');
+    if (note) note.textContent = 'Saved. Reload the page to apply it.';
+    if (button) button.style.display = '';
+}
+function syncDataModeSetting() {
+    const select = document.getElementById('settingsDataMode'), net = window.LudusNet || { mode: 'auto', light: false };
+    if (select) select.value = net.mode;
+    const note = document.getElementById('settingsDataModeNote');
+    if (note && !document.getElementById('settingsDataModeReload')?.offsetParent) note.textContent = net.light ? 'Light mode is on right now' + (net.why ? ' (' + net.why + ').' : '.') : 'Light mode is off right now.';
+}
+document.addEventListener('DOMContentLoaded', syncDataModeSetting);
 function syncCinemaDockSetting() { const box = document.getElementById('settingsCinemaDockToggle'); if (box) box.checked = localStorage.getItem('ludus_cinema_dock') !== 'false'; }
 document.addEventListener('DOMContentLoaded', syncCinemaDockSetting);
 syncCinemaDockSetting();
@@ -3211,17 +2652,9 @@ function switchSettingsTab(event, tabId) {
         syncProxySettingsUI();
     }
     if (tabId === 'tab-app-settings') syncCinemaDockSetting();
-    if (tabId === 'tab-credits') window.filterCredits?.(document.getElementById('creditsSearch')?.value || '');
-
-    // Sync inactivity toggles when Viewing Controls opens
-    if (tabId === 'tab-app-settings') {
-        const inEn = document.getElementById('settingsInactivityEnabled');
-        const inTo = document.getElementById('settingsInactivityTimeout');
-        const inWa = document.getElementById('settingsInactivityWarn');
-        if (inEn) inEn.checked = localStorage.getItem('ludus_inactivity_enabled') !== 'false';
-        if (inTo) { const sv = localStorage.getItem('ludus_inactivity_timeout'); if (sv) inTo.value = sv; }
-        if (inWa) inWa.checked = localStorage.getItem('ludus_inactivity_warn') !== 'false';
-    }
+    if (tabId === 'tab-app-settings') syncDataModeSetting();
+    if (tabId === 'tab-credits') window.filterCredits(document.getElementById('creditsSearch')?.value || '');
+    if (tabId === 'tab-disguise') window.renderTabPresets?.();
 }
 
 // === GLOBAL DEV CONSOLE & OMNISCIENT TRACKER ===
@@ -3230,7 +2663,7 @@ const consoleOutputInner = document.getElementById('console-output');
 const consoleHandle = document.getElementById('console-drag-handle');
 
 function renderGlobalLog(msg, level = 'log', source = 'MAIN') {
-    if (!consoleOutputInner) return;
+    if (sessionStorage.getItem('mathmaster_dev_unlocked') !== 'true' || !consoleOutputInner) return;
     const div = document.createElement('div');
     div.style.borderBottom = '1px solid rgba(255,255,255,0.05)';
     div.style.paddingBottom = '4px';
@@ -3324,6 +2757,29 @@ const observer = new MutationObserver(mutations => {
 });
 observer.observe(document.body, { childList: true, subtree: true });
 
+let _youtubeMixerWindow = null;
+let _movieMixerTarget = 'movie';
+
+function isYouTubeMixerActive() {
+    return _movieMixerTarget === 'youtube' ||
+        document.getElementById('app-youtube')?.classList.contains('active-section');
+}
+
+function sendMovieMixerCommand(action, extra = {}) {
+    const youtubeWindow = _youtubeMixerWindow || document.getElementById('youtubeFrame')?.contentWindow;
+    if (isYouTubeMixerActive() && youtubeWindow) {
+        // Asleep (unloaded after idling)? Wake it and deliver the command once it has loaded.
+        if (window.LudusCore?.apps.deliver('app-youtube', { target: 'youtube', action, ...extra })) return true;
+        youtubeWindow.postMessage({ target: 'youtube', action, ...extra }, '*');
+        return true;
+    }
+    const frame = document.getElementById('moviesFrame');
+    if (!frame?.contentWindow) return false;
+    if (window.LudusCore?.apps.deliver('app-movies', { target: 'movie', action, ...extra })) return true;
+    frame.contentWindow.postMessage({ target: 'movie', action, ...extra }, '*');
+    return true;
+}
+
 window.addEventListener('message', (event) => {
     const data = event.data;
     if (!data) return;
@@ -3416,6 +2872,7 @@ window.mediaAction = function(target, action) {
                   target === 'movie' ? 'moviesFrame' : null;
                   
     if (!frameId) return;
+    if (window.LudusCore?.apps.deliver(target === 'music' ? 'app-music' : 'app-movies', { target, action })) return;
 
     let tgtFrame = document.getElementById(frameId);
     if (tgtFrame && tgtFrame.contentWindow) {
@@ -3428,6 +2885,55 @@ window.mediaAction = function(target, action) {
 
 const playIcon = `<svg width="24" height="24" viewBox="0 0 24 24" fill="black"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
 const pauseIcon = `<svg width="24" height="24" viewBox="0 0 24 24" fill="black"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`;
+
+function setMixerPlayIcon(button, paused) {
+    if (!button) return;
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('width', button.id.startsWith('game-') ? '18' : '24');
+    svg.setAttribute('height', button.id.startsWith('game-') ? '18' : '24');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'black');
+    if (paused) {
+        const path = document.createElementNS(svgNS, 'path');
+        path.setAttribute('d', 'M8 5.5v13l10-6.5z');
+        svg.appendChild(path);
+    } else {
+        for (const x of ['6', '14']) {
+            const rect = document.createElementNS(svgNS, 'rect');
+            rect.setAttribute('x', x === '6' ? '7' : '13.5'); rect.setAttribute('y', '5');
+            rect.setAttribute('width', '3.5'); rect.setAttribute('height', '14');
+            svg.appendChild(rect);
+        }
+    }
+    button.replaceChildren(svg);
+    button.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+}
+
+function mixerClock(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function syncMixerMusicProgress(currentTime, duration) {
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const now = Math.max(0, Math.min(Number(currentTime) || 0, duration));
+    const progress = (now / duration) * 100;
+    ['seek-music', 'game-seek-music'].forEach(id => {
+        const slider = document.getElementById(id);
+        if (slider && !slider.dataset.isDragging) {
+            slider.value = progress;
+            slider.dataset.duration = String(duration);
+            slider.style.setProperty('--music-progress', `${progress}%`);
+        }
+    });
+    ['mix-music-elapsed', 'game-mix-music-elapsed'].forEach(id => {
+        const time = document.getElementById(id); if (time) time.textContent = mixerClock(now);
+    });
+    ['mix-music-remaining', 'game-mix-music-remaining'].forEach(id => {
+        const time = document.getElementById(id); if (time) time.textContent = `−${mixerClock(duration - now)}`;
+    });
+}
 
 window.addEventListener('message', (event) => {
     const data = event.data;
@@ -3442,14 +2948,14 @@ window.addEventListener('message', (event) => {
         }
         
         if (playBtn && typeof data.paused !== 'undefined') {
-            playBtn.innerHTML = !data.paused ? pauseIcon : playIcon; 
+            setMixerPlayIcon(playBtn, Boolean(data.paused));
         }
     }
 
     if (data.source === 'music' || data.target === 'music') {
         const playBtn = document.getElementById('mix-music-play');
         if (playBtn && typeof data.paused !== 'undefined') {
-            playBtn.innerHTML = !data.paused ? pauseIcon : playIcon;
+            setMixerPlayIcon(playBtn, Boolean(data.paused));
         }
     }
 });
@@ -3519,74 +3025,10 @@ if (dragHandle) {
     
     // Add logic for dashboard, refresh, etc. here...
 });
-// === LAG RECOVERY SYSTEM ===
-(function () {
-    const LAG_THRESHOLD_MS = 80;  // a frame taking longer than this counts as slow
-    const LAG_FRAMES_NEEDED = 8;  // how many slow frames in a row before acting
-    const COOLDOWN_MS = 30000;    // wait 30s before triggering again
-
-    let slowFrames = 0;
-    let lastFrame = performance.now();
-    let lastCleanup = 0;
-
-    function isMusicLoaded() {
-        const mf = document.getElementById('musicFrame');
-        if (!mf) return false;
-        const src = mf.data || mf.src || '';
-        return src !== '' && !src.includes('about:blank');
-    }
-
-    function unloadInactiveFrames() {
-        const active = document.querySelector('.app-section.active-section');
-
-        document.querySelectorAll('.app-section').forEach(section => {
-            if (section === active) return;
-            if (section.id === 'app-music' && isMusicLoaded()) return; // keep music alive
-
-            section.querySelectorAll('iframe, embed').forEach(el => {
-                if (el.src && !el.src.includes('about:blank')) el.src = 'about:blank';
-            });
-            section.querySelectorAll('object').forEach(el => {
-                if (el.data && !el.data.includes('about:blank')) el.data = 'about:blank';
-            });
-        });
-    }
-
-    function showLagToast() {
-        const toast = document.createElement('div');
-        toast.textContent = '⚡ Freed up background apps to improve performance.';
-        toast.style.cssText = `
-            position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%);
-            background: rgba(20,20,20,0.92); color: white; padding: 10px 20px;
-            border-radius: 12px; font-size: 13px; z-index: 99999;
-            border: 1px solid rgba(255,255,255,0.15); backdrop-filter: blur(10px);
-            pointer-events: none;
-        `;
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 4000);
-    }
-
-    function checkFrame(now) {
-        const delta = now - lastFrame;
-        lastFrame = now;
-
-        if (delta > LAG_THRESHOLD_MS) {
-            slowFrames++;
-            if (slowFrames >= LAG_FRAMES_NEEDED && (now - lastCleanup) > COOLDOWN_MS) {
-                lastCleanup = now;
-                slowFrames = 0;
-                unloadInactiveFrames();
-                showLagToast();
-            }
-        } else {
-            slowFrames = Math.max(0, slowFrames - 1); // decay on good frames
-        }
-
-        requestAnimationFrame(checkFrame);
-    }
-
-    requestAnimationFrame(checkFrame);
-})();
+// === LAG RECOVERY / MEMORY RELIEF ===
+// Now handled by ludus-core.js (LudusCore.apps). One policy for every app: frame-lag and heap-pressure
+// detection, background apps are freed unless they are actually playing audio/video, and every app is asked
+// to drop its caches. See ludus-core.js section 4.
 
 // =====================================================================
 // === CINEMA MODE — triggered when movie.html opens/closes its player ===
@@ -3639,6 +3081,7 @@ if (dragHandle) {
 
         // 3. Collapse + move dock to top-center (Settings > Viewing Controls can turn this off) ------
         if (localStorage.getItem('ludus_cinema_dock') === 'false') {
+            // No animation: the movie simply covers the dock while it plays, and the dock comes back when it closes.
             _dockMoved = false; document.body.classList.add('ludus-cinema-cover');
             return;
         }
@@ -3668,6 +3111,7 @@ if (dragHandle) {
     function exitCinemaMode() {
         if (!_active) return;
         _active = false;
+        document.body.classList.remove('ludus-cinema-cover');
 
         // 1. Restore mixer dock -----------------------------------------
         const mixer = document.getElementById('mixer-dock');
@@ -3732,7 +3176,7 @@ if (dragHandle) {
     let loading = null;
     const load = () => window.LUDUS_CREDITS ? Promise.resolve() : (loading = loading || new Promise((resolve, reject) => {
         const tag = document.getElementById('credits-src'), script = document.createElement('script');
-        script.src = tag && tag.src ? tag.src : 'credits-data-2.js'; script.onload = resolve;
+        script.src = tag && tag.src ? tag.src : 'credits-data.js'; script.onload = resolve;
         script.onerror = () => { loading = null; reject(new Error('credits')); };
         document.head.appendChild(script);
     }));
@@ -3800,87 +3244,100 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('settingsMixerToggle').checked = showMixer;
     document.getElementById('mixer-dock').style.display = showMixer ? 'block' : 'none';
 
-    // 1. Pointer-based window dragging for both docks. Pointer events give the
-    // mixer the same touch and pen behavior as the game dock, and a release
-    // near an edge snaps it into that corner like a small desktop window.
-    function enableCornerDock(element, handle, storageKey, ignoreButtons) {
-        if (!element || !handle) return;
-        const margin = 20;
-        let dragging = false, pointerId = null, startX = 0, startY = 0, originLeft = 0, originTop = 0;
-
-        const applyCorner = (corner) => {
-            const isRight = corner.includes('right');
-            const isBottom = corner.includes('bottom');
-            element.style.transform = 'none';
-            element.style.left = isRight ? 'auto' : `${margin}px`;
-            element.style.right = isRight ? `${margin}px` : 'auto';
-            element.style.top = isBottom ? 'auto' : `${margin}px`;
-            element.style.bottom = isBottom ? `${margin}px` : 'auto';
-            localStorage.setItem(storageKey, corner);
-        };
-        const savedCorner = localStorage.getItem(storageKey);
-        if (savedCorner && /^(top|bottom)-(left|right)$/.test(savedCorner)) applyCorner(savedCorner);
-
-        handle.addEventListener('pointerdown', (event) => {
+   // 1. Touch- and mouse-friendly draggable mixer. Dropping it locks it to
+    // the closest viewport corner, just like a compact window.
+    const mixer = document.getElementById('mixer-dock');
+    const mixerHeader = document.getElementById('mixer-header');
+    const MIXER_POSITION_KEY = 'ludus_mixer_position';
+    const mixerGap = 18;
+    let mixerDrag = null;
+    const clampMixer = (left, top) => ({
+        left: Math.max(mixerGap, Math.min(left, window.innerWidth - mixer.offsetWidth - mixerGap)),
+        top: Math.max(mixerGap, Math.min(top, window.innerHeight - mixer.offsetHeight - mixerGap))
+    });
+    const placeMixer = (left, top, { persist = true, animate = true } = {}) => {
+        const point = clampMixer(left, top);
+        mixer.style.transition = animate ? 'left .2s ease, top .2s ease' : 'none';
+        mixer.style.left = `${point.left}px`; mixer.style.top = `${point.top}px`;
+        mixer.style.right = 'auto'; mixer.style.bottom = 'auto'; mixer.style.transform = 'none';
+        if (persist) localStorage.setItem(MIXER_POSITION_KEY, JSON.stringify(point));
+    };
+    const snapMixer = ({ persist = true } = {}) => {
+        const rect = mixer.getBoundingClientRect();
+        const left = rect.left + rect.width / 2 < window.innerWidth / 2 ? mixerGap : window.innerWidth - rect.width - mixerGap;
+        const top = rect.top + rect.height / 2 < window.innerHeight / 2 ? mixerGap : window.innerHeight - rect.height - mixerGap;
+        placeMixer(left, top, { persist, animate: true });
+    };
+    const restoreMixerPosition = () => {
+        try {
+            const point = JSON.parse(localStorage.getItem(MIXER_POSITION_KEY));
+            if (Number.isFinite(point?.left) && Number.isFinite(point?.top)) placeMixer(point.left, point.top, { persist: false, animate: false });
+        } catch (_) { /* use the dock's default corner */ }
+    };
+    if (mixer && mixerHeader) {
+        restoreMixerPosition();
+        mixerHeader.addEventListener('pointerdown', event => {
             if (event.target.closest('button')) return;
-            const rect = element.getBoundingClientRect();
-            dragging = true;
-            pointerId = event.pointerId;
-            startX = event.clientX;
-            startY = event.clientY;
-            originLeft = rect.left;
-            originTop = rect.top;
-            element.style.transition = 'none';
-            element.style.left = `${originLeft}px`;
-            element.style.top = `${originTop}px`;
-            element.style.right = 'auto';
-            element.style.bottom = 'auto';
-            element.style.transform = 'none';
-            handle.setPointerCapture?.(pointerId);
+            const rect = mixer.getBoundingClientRect();
+            mixerDrag = { pointerId: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+            mixerHeader.setPointerCapture?.(event.pointerId); mixer.classList.add('is-dragging');
+            placeMixer(rect.left, rect.top, { persist: false, animate: false });
             event.preventDefault();
         });
-        handle.addEventListener('pointermove', (event) => {
-            if (!dragging || event.pointerId !== pointerId) return;
-            const maxLeft = Math.max(margin, window.innerWidth - element.offsetWidth - margin);
-            const maxTop = Math.max(margin, window.innerHeight - element.offsetHeight - margin);
-            const left = Math.min(maxLeft, Math.max(margin, originLeft + event.clientX - startX));
-            const top = Math.min(maxTop, Math.max(margin, originTop + event.clientY - startY));
-            element.style.left = `${left}px`;
-            element.style.top = `${top}px`;
-            event.preventDefault();
+        mixerHeader.addEventListener('pointermove', event => {
+            if (!mixerDrag || event.pointerId !== mixerDrag.pointerId) return;
+            placeMixer(event.clientX - mixerDrag.dx, event.clientY - mixerDrag.dy, { persist: false, animate: false });
         });
-        const release = (event) => {
-            if (!dragging || (event && event.pointerId !== pointerId)) return;
-            dragging = false;
-            handle.releasePointerCapture?.(pointerId);
-            pointerId = null;
-            const rect = element.getBoundingClientRect();
-            const corner = `${rect.top + rect.height / 2 < window.innerHeight / 2 ? 'top' : 'bottom'}-${rect.left + rect.width / 2 < window.innerWidth / 2 ? 'left' : 'right'}`;
-            element.style.transition = 'left .22s ease, right .22s ease, top .22s ease, bottom .22s ease';
-            applyCorner(corner);
+        const finishMixerDrag = event => {
+            if (!mixerDrag || (event && event.pointerId !== mixerDrag.pointerId)) return;
+            mixerHeader.releasePointerCapture?.(mixerDrag.pointerId); mixerDrag = null; mixer.classList.remove('is-dragging'); snapMixer();
         };
-        handle.addEventListener('pointerup', release);
-        handle.addEventListener('pointercancel', release);
-        return {
-            snap() {
-                const rect = element.getBoundingClientRect();
-                const corner = `${rect.top + rect.height / 2 < window.innerHeight / 2 ? 'top' : 'bottom'}-${rect.left + rect.width / 2 < window.innerWidth / 2 ? 'left' : 'right'}`;
-                element.style.transition = 'left .22s ease, right .22s ease, top .22s ease, bottom .22s ease';
-                applyCorner(corner);
-            },
-            reset() {
-                localStorage.removeItem(storageKey);
-                element.style.transition = 'left .22s ease, right .22s ease, top .22s ease, bottom .22s ease';
-                applyCorner('bottom-right');
-            }
-        };
+        mixerHeader.addEventListener('pointerup', finishMixerDrag); mixerHeader.addEventListener('pointercancel', finishMixerDrag);
+        document.getElementById('mixer-snap-corner')?.addEventListener('click', () => snapMixer());
+        document.getElementById('mixer-reset-position')?.addEventListener('click', () => { localStorage.removeItem(MIXER_POSITION_KEY); mixer.style.left = ''; mixer.style.top = ''; mixer.style.right = '20px'; mixer.style.bottom = '80px'; mixer.style.transform = ''; });
+        window.addEventListener('resize', () => { if (mixer.style.left) placeMixer(parseFloat(mixer.style.left), parseFloat(mixer.style.top), { persist: true, animate: false }); });
     }
 
-    const mixerDockControl = enableCornerDock(document.getElementById('mixer-dock'), document.getElementById('mixer-header'), 'ludus_mixer_corner', false);
-    enableCornerDock(document.getElementById('game-floating-dock'), document.getElementById('game-dock-header'), 'ludus_game_dock_corner', true);
-    document.getElementById('mixer-snap-corner')?.addEventListener('click', () => mixerDockControl?.snap());
-    document.getElementById('mixer-reset-position')?.addEventListener('click', () => mixerDockControl?.reset());
+    // 1b. Drag and Drop Logic (Game Dock Controls)
+    const gameDock = document.getElementById('game-floating-dock');
+    const gameDockDrag = document.getElementById('game-dock-header');
+    let gIsDragging = false, gInitialX, gInitialY, gXOffset = 0, gYOffset = 0;
 
+    if(gameDockDrag) {
+        gameDockDrag.addEventListener('mousedown', (e) => {
+            // Check if user clicked a button inside header to skip drag
+            if(e.target.closest('button')) return; 
+            gInitialX = e.clientX - gXOffset;
+            gInitialY = e.clientY - gYOffset;
+            gIsDragging = true;
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (gIsDragging) {
+                e.preventDefault();
+                gXOffset = e.clientX - gInitialX;
+                gYOffset = e.clientY - gInitialY;
+                gameDock.style.transform = `translate3d(${gXOffset}px, ${gYOffset}px, 0)`;
+            }
+        });
+        document.addEventListener('mouseup', () => {
+            gIsDragging = false;
+        });
+    }
+
+    // --- FULLSCREEN PROXY OVERRIDE ---
+    // Ensure the #viewer goes fullscreen (bringing the dock with it) instead of just the iframe
+    const gameFrame = document.getElementById('gameFrame');
+    const viewer = document.getElementById('viewer');
+    
+    if (gameFrame && viewer) {
+        gameFrame.requestFullscreen = function(options) {
+            return viewer.requestFullscreen ? viewer.requestFullscreen(options) : viewer.webkitRequestFullscreen(options);
+        };
+        gameFrame.webkitRequestFullscreen = function(options) {
+            return viewer.webkitRequestFullscreen ? viewer.webkitRequestFullscreen(options) : viewer.requestFullscreen(options);
+        };
+    }
+    
     // --- INJECTED BUTTON TO ICON CONVERTER ---
     const controlsContainer = document.getElementById('viewerControlsContainer');
     if (controlsContainer) {
@@ -3957,51 +3414,12 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.innerHTML = svg;
     }
 
-    function formatMediaTime(seconds) {
-        seconds = Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 0;
-        return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    }
-
-    function updateMusicProgress(currentTime, duration) {
-        if (!Number.isFinite(duration) || duration <= 0) return;
-        const progress = Math.max(0, Math.min(100, (currentTime / duration) * 100));
-        [['seek-music', 'music-time-current', 'music-time-total'], ['game-seek-music', 'game-music-time-current', 'game-music-time-total']]
-            .forEach(([seekId, currentId, totalId]) => {
-                const seek = document.getElementById(seekId);
-                if (seek && !seek.dataset.isDragging) seek.value = progress;
-                const current = document.getElementById(currentId);
-                const total = document.getElementById(totalId);
-                if (current) current.textContent = formatMediaTime(currentTime);
-                if (total) total.textContent = formatMediaTime(duration);
-            });
-    }
-
-    function setMusicProgress(percent) {
-        const frame = document.getElementById('musicFrame');
-        if (!frame) return;
-        try {
-            const media = frame.contentDocument?.querySelector('audio, video');
-            if (media?.duration) media.currentTime = (Number(percent) / 100) * media.duration;
-            else frame.contentWindow?.postMessage({ target: 'music', action: 'seekToPercent', percent: Number(percent) }, '*');
-        } catch (_) {
-            frame.contentWindow?.postMessage({ target: 'music', action: 'seekToPercent', percent: Number(percent) }, '*');
-        }
-    }
-
-    function wireMusicSeek(id) {
-        const seek = document.getElementById(id);
-        if (!seek) return;
-        seek.addEventListener('pointerdown', () => { seek.dataset.isDragging = 'true'; });
-        seek.addEventListener('pointerup', () => { setMusicProgress(seek.value); setTimeout(() => delete seek.dataset.isDragging, 100); });
-        seek.addEventListener('input', () => setMusicProgress(seek.value));
-    }
-    wireMusicSeek('seek-music');
-    wireMusicSeek('game-seek-music');
-
 // 2. Event-Driven Audio Stream Detection
 window.addEventListener('message', (event) => {
     const data = event.data;
     if (!data) return;
+    // Queue / search traffic for the mini music panel isn't a now-playing update; it has its own handler.
+    if (data.source === 'music' && (data.kind === 'queue' || data.kind === 'searchResults')) return;
 
     // Accept both the structured MEDIA_STATE_UPDATE type AND the music app's
     // native broadcast format (source: 'music')
@@ -4012,17 +3430,16 @@ window.addEventListener('message', (event) => {
         target = 'music';
     } else if (data.source === 'movie') {
         target = 'movie';
+        _movieMixerTarget = 'movie';
+        _youtubeMixerWindow = null;
+    } else if (data.source === 'youtube') {
+        // YouTube is launched in the existing game frame, so it deliberately
+        // uses the Movie strip instead of adding a duplicate mixer panel.
+        target = 'movie';
+        _movieMixerTarget = 'youtube';
+        _youtubeMixerWindow = event.source;
     }
     if (!target) return;
-
-    if (target === 'music') {
-        const currentTime = Number(data.currentTime ?? data.position ?? data.current ?? NaN);
-        const duration = Number(data.duration ?? data.totalTime ?? data.length ?? NaN);
-        updateMusicProgress(currentTime, duration);
-    }
-
-    const pSvg    = `<svg width="18" height="18" viewBox="0 0 24 24" fill="black"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
-    const pauseSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="black"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`;
 
     // --- Main Mixer (dock section) ---
     const section  = document.getElementById(target === 'music' ? 'mixer-music-section'  : 'mixer-movie-section');
@@ -4036,7 +3453,7 @@ window.addEventListener('message', (event) => {
         section.style.display = 'flex';
         title.innerText = data.title || 'Unknown Media';
         if (artist && data.artist) artist.innerText = data.artist;
-        if (playBtn) playBtn.innerHTML = data.paused ? pSvg : pauseSvg;
+        setMixerPlayIcon(playBtn, Boolean(data.paused));
         if (thumb && data.artwork && !data.artwork.includes('appicon')) {
             thumb.src = data.artwork; thumb.style.display = 'block';
             if (pholder) pholder.style.display = 'none';
@@ -4055,11 +3472,28 @@ window.addEventListener('message', (event) => {
         gSection.style.display = 'flex';
         gTitle.innerText = data.title || 'Unknown Media';
         if (gArtist && data.artist) gArtist.innerText = data.artist;
-        if (gPlayBtn) gPlayBtn.innerHTML = data.paused ? pSvg : pauseSvg;
+        setMixerPlayIcon(gPlayBtn, Boolean(data.paused));
         if (gThumb && data.artwork && !data.artwork.includes('appicon')) {
             gThumb.src = data.artwork; gThumb.style.display = 'block';
             if (gPholder) gPholder.style.display = 'none';
         }
+    }
+
+    if (target === 'movie' && Number.isFinite(data.duration) && data.duration > 0) {
+        const progress = Math.max(0, Math.min(100, (Number(data.currentTime) / data.duration) * 100));
+        ['seek-movie', 'game-seek-movie'].forEach(id => {
+            const slider = document.getElementById(id);
+            if (slider && !slider.dataset.isDragging) slider.value = progress;
+        });
+    }
+    if (target === 'music' && Number.isFinite(data.duration) && data.duration > 0) {
+        syncMixerMusicProgress(Number(data.currentTime), Number(data.duration));
+    }
+    if (target === 'movie' && Number.isFinite(data.volume)) {
+        ['vol-movie', 'game-vol-movie'].forEach(id => {
+            const slider = document.getElementById(id);
+            if (slider && !slider.matches(':active')) slider.value = data.volume;
+        });
     }
 });
 
@@ -4080,9 +3514,7 @@ window.addEventListener('message', (event) => {
                 // Visually toggle play/pause svg
                 const playBtn = document.getElementById(playBtnId);
                 if (playBtn) {
-                    const pSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="black"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>`;
-                    const pauseSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="black"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>`;
-                    playBtn.innerHTML = mediaEl.paused ? pSvg : pauseSvg;
+                    setMixerPlayIcon(playBtn, mediaEl.paused);
                 }
 
                 // Sync Metadata
@@ -4107,7 +3539,6 @@ window.addEventListener('message', (event) => {
                             }
                         }
                     }
-                    updateMusicProgress(mediaEl.currentTime, mediaEl.duration);
                 } else if (target === 'movie') {
                     const movieTitle = innerDoc.querySelector('.details-title, #detail-title');
                     document.getElementById(titleId).innerText = movieTitle ? movieTitle.innerText : (innerDoc.title || "Unknown Movie");
@@ -4129,13 +3560,18 @@ window.addEventListener('message', (event) => {
 
     // 3. Direct Audio Forcing & Transport Controls
     window.directControlMedia = function(target, action) {
+        if (target === 'movie' && isYouTubeMixerActive()) {
+            sendMovieMixerCommand(action);
+            return;
+        }
         const frameId = target === 'music' ? 'musicFrame' : 'moviesFrame';
         const frame = document.getElementById(frameId);
         if (!frame) return;
+        if (window.LudusCore?.apps.deliver(target === 'music' ? 'app-music' : 'app-movies', { target, action })) return;
 
         try {
             const innerDoc = frame.contentDocument || (frame.contentWindow && frame.contentWindow.document);
-            if (!innerDoc) throw new Error('Frame is not ready');
+            if (!innerDoc) return;
 
             const mediaEl = innerDoc.querySelector('audio, video');
 
@@ -4149,10 +3585,6 @@ window.addEventListener('message', (event) => {
                 if (frame.contentWindow) {
                     frame.contentWindow.postMessage({ target, action }, '*');
                 }
-            } else if (frame.contentWindow) {
-                // A just-loaded cross-origin app has no readable media element yet. Its own
-                // message handler receives this command once its player is ready.
-                frame.contentWindow.postMessage({ target, action }, '*');
             }
         } catch (e) {
             if (frame.contentWindow) frame.contentWindow.postMessage({ target, action }, '*');
@@ -4162,16 +3594,36 @@ window.addEventListener('message', (event) => {
     // 4. Input Sliders (Volume & Seek) -- Main Mixer
     document.getElementById('vol-music')?.addEventListener('input', function(e) {
         const frame = document.getElementById('musicFrame');
-        const volume = parseFloat(e.target.value);
-        try {
-            const media = frame?.contentDocument?.querySelector('audio, video');
-            if (media) media.volume = volume;
-            else frame?.contentWindow?.postMessage({ target: 'music', action: 'setVolume', volume }, '*');
-        } catch (_) { frame?.contentWindow?.postMessage({ target: 'music', action: 'setVolume', volume }, '*'); }
+        if (frame && frame.contentDocument) {
+            const media = frame.contentDocument.querySelector('audio, video');
+            if (media) media.volume = parseFloat(e.target.value);
+        }
         if(document.getElementById('game-vol-music')) document.getElementById('game-vol-music').value = e.target.value;
     });
 
+    const bindMusicSeek = (id, mirrorId) => {
+        const seek = document.getElementById(id); if (!seek) return;
+        seek.addEventListener('pointerdown', () => seek.dataset.isDragging = 'true');
+        seek.addEventListener('pointerup', () => setTimeout(() => delete seek.dataset.isDragging, 100));
+        seek.addEventListener('input', event => {
+            const frame = document.getElementById('musicFrame');
+            const media = frame?.contentDocument?.querySelector('audio, video');
+            if (media?.duration) media.currentTime = Number(event.target.value) / 100 * media.duration;
+            else frame?.contentWindow?.postMessage({ target: 'music', action: 'seekTo', progress: Number(event.target.value) }, '*');
+            event.target.style.setProperty('--music-progress', `${event.target.value}%`);
+            const mirror = document.getElementById(mirrorId); if (mirror) { mirror.value = event.target.value; mirror.style.setProperty('--music-progress', `${event.target.value}%`); }
+            const duration = Number(event.target.dataset.duration || mirror?.dataset.duration || 0);
+            if (duration) syncMixerMusicProgress(duration * Number(event.target.value) / 100, duration);
+        });
+    };
+    bindMusicSeek('seek-music', 'game-seek-music');
+
     document.getElementById('vol-movie')?.addEventListener('input', function(e) {
+        if (isYouTubeMixerActive()) {
+            sendMovieMixerCommand('setVolume', { volume: parseFloat(e.target.value) });
+            if(document.getElementById('game-vol-movie')) document.getElementById('game-vol-movie').value = e.target.value;
+            return;
+        }
         const frame = document.getElementById('moviesFrame');
         if (frame && frame.contentWindow) {
             frame.contentWindow.postMessage({ target: 'movie', action: 'setVolume', volume: parseFloat(e.target.value) }, '*');
@@ -4185,6 +3637,10 @@ window.addEventListener('message', (event) => {
         movieSeek.addEventListener('mousedown', () => movieSeek.dataset.isDragging = 'true');
         movieSeek.addEventListener('mouseup', () => setTimeout(() => movieSeek.dataset.isDragging = 'false', 100));
         movieSeek.addEventListener('input', function(e) {
+            if (isYouTubeMixerActive()) {
+                sendMovieMixerCommand('seekTo', { progress: parseFloat(e.target.value) });
+                return;
+            }
             const frame = document.getElementById('moviesFrame');
             if (frame && frame.contentDocument) {
                 const media = frame.contentDocument.querySelector('audio, video');
@@ -4198,16 +3654,20 @@ window.addEventListener('message', (event) => {
     // 4b. Input Sliders -- Game Mixer
     document.getElementById('game-vol-music')?.addEventListener('input', function(e) {
         const frame = document.getElementById('musicFrame');
-        const volume = parseFloat(e.target.value);
-        try {
-            const media = frame?.contentDocument?.querySelector('audio, video');
-            if (media) media.volume = volume;
-            else frame?.contentWindow?.postMessage({ target: 'music', action: 'setVolume', volume }, '*');
-        } catch (_) { frame?.contentWindow?.postMessage({ target: 'music', action: 'setVolume', volume }, '*'); }
+        if (frame && frame.contentDocument) {
+            const media = frame.contentDocument.querySelector('audio, video');
+            if (media) media.volume = parseFloat(e.target.value);
+        }
         if(document.getElementById('vol-music')) document.getElementById('vol-music').value = e.target.value;
     });
+    bindMusicSeek('game-seek-music', 'seek-music');
 
     document.getElementById('game-vol-movie')?.addEventListener('input', function(e) {
+        if (isYouTubeMixerActive()) {
+            sendMovieMixerCommand('setVolume', { volume: parseFloat(e.target.value) });
+            if(document.getElementById('vol-movie')) document.getElementById('vol-movie').value = e.target.value;
+            return;
+        }
         const frame = document.getElementById('moviesFrame');
         if (frame && frame.contentWindow) {
             frame.contentWindow.postMessage({ target: 'movie', action: 'setVolume', volume: parseFloat(e.target.value) }, '*');
@@ -4221,6 +3681,10 @@ window.addEventListener('message', (event) => {
         gameMovieSeek.addEventListener('mousedown', () => gameMovieSeek.dataset.isDragging = 'true');
         gameMovieSeek.addEventListener('mouseup', () => setTimeout(() => gameMovieSeek.dataset.isDragging = 'false', 100));
         gameMovieSeek.addEventListener('input', function(e) {
+            if (isYouTubeMixerActive()) {
+                sendMovieMixerCommand('seekTo', { progress: parseFloat(e.target.value) });
+                return;
+            }
             const frame = document.getElementById('moviesFrame');
             if (frame && frame.contentDocument) {
                 const media = frame.contentDocument.querySelector('audio, video');
@@ -4278,50 +3742,466 @@ window.addEventListener('message', (event) => {
     }
 });
 
-// ── Tab Disguise Presets (global, works with script.js) ──────────────────
-    function applyDisguisePreset(title, iconUrl, cardId) {
-        // Update the globals that script.js owns
-        customTitle  = title;
-        customFavicon = iconUrl;
 
-        // Save with the same keys script.js reads on next load
+// Idle auto-close was removed: apps stay loaded; games are closed by the Home button (see switchSection).
+function _idleOnSectionChange(previousAppId, nextAppId) { window.LudusCore?.apps.onSectionChange(previousAppId, nextAppId); }
+
+// ── Tab Disguise Presets ──────────────────────────────────────────────────
+// Built-in presets (the tab title the real page shows + that site's favicon) plus presets the person saves
+// themselves (localStorage key 'mathmaster_custom_presets'). Cards are drawn the first time the Disguise tab opens.
+(function () {
+    const CUSTOM_KEY = 'mathmaster_custom_presets';
+    const ACTIVE_KEY = 'mathmaster_active_preset';
+    const DEFAULT_TITLE = 'Math Master';
+    const DEFAULT_ICON = 'Versions/Assets/Pictures/Non-edited/Math-n.webp';
+    // Icons are local files: one PNG per site in TAB_ICON_DIR, named by iconSlug() (Google Classroom ->
+    // google-classroom.png). Nothing is requested from the sites themselves or from a favicon service, so presets
+    // keep working on networks that block them. Fill the folder once with get-tab-icons.js (node get-tab-icons.js),
+    // or drop your own PNGs in with those names. A site with no file yet shows a coloured letter tile in the list
+    // and on the tab, so a preset still changes the tab title.
+    const TAB_ICON_DIR = 'Versions/Assets/Pictures/Tab-Icons/';
+    const iconSlug = name => String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    // Stable colour per name, used for the letter tile (card fallback and tab icon fallback).
+    const tileColor = text => { let h = 0; for (const ch of String(text)) h = (h * 31 + ch.charCodeAt(0)) % 360; return 'hsl(' + h + ',55%,42%)'; };
+    function letterIconDataUrl(label) {
         try {
-            localStorage.setItem('mathmaster_title',   title);
-            localStorage.setItem('mathmaster_favicon', iconUrl);
-        } catch(e) {}
-
-        // Use script.js's own function so canvas-mode logic is respected
-        applyTabIdentity();
-
-        // Mirror into the manual title input
-        const ti = document.getElementById('settingsTabTitle');
-        if (ti) ti.value = title;
-
-        // Highlight the chosen card, clear others
-        document.querySelectorAll('.preset-card').forEach(c => c.classList.remove('active-preset'));
-        const card = document.getElementById(cardId);
-        if (card) card.classList.add('active-preset');
+            const c = document.createElement('canvas'); c.width = c.height = 64;
+            const g = c.getContext('2d'); g.fillStyle = tileColor(label); g.beginPath();
+            if (g.roundRect) g.roundRect(0, 0, 64, 64, 14); else g.rect(0, 0, 64, 64);
+            g.fill(); g.fillStyle = '#fff'; g.font = '700 38px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+            g.fillText((String(label).trim()[0] || '?').toUpperCase(), 32, 35);
+            return c.toDataURL('image/png');
+        } catch (e) { return ''; }
     }
 
-    // Restore active highlight on load
-    (function restorePresetHighlight() {
-        try {
-            const savedIcon = localStorage.getItem('mathmaster_favicon');
-            if (!savedIcon) return;
-            document.querySelectorAll('.preset-card').forEach(card => {
-                const img = card.querySelector('.preset-icon');
-                if (img && img.src === savedIcon) card.classList.add('active-preset');
-            });
-        } catch(e) {}
-    })();
+    // [name, kind, tab title, page the icon was taken from (only get-tab-icons.js reads this last one)]
+    const SITES = [
+        ['Google Classroom', 'School portal', 'Classroom', 'https://classroom.google.com/'],
+        ['Canvas', 'Learning platform', 'Dashboard', 'https://canvas.instructure.com/'],
+        ['Schoology', 'Learning platform', 'Home | Schoology', 'https://app.schoology.com/'],
+        ['Clever', 'School portal', 'Clever | Portal', 'https://clever.com/'],
+        ['PowerSchool', 'School portal', 'Student and Parent Sign In', 'https://www.powerschool.com/'],
+        ['Skyward', 'School portal', 'Skyward Family Access', 'https://www.skyward.com/'],
+        ['Infinite Campus', 'School portal', 'Campus Student', 'https://www.infinitecampus.com/'],
+        ['Naviance', 'School portal', 'Naviance Student', 'https://student.naviance.com/'],
+        ['Texas Gateway', 'Learning platform', 'Texas Gateway', 'https://www.texasgateway.org/'],
+        ['Seesaw', 'Learning platform', 'Seesaw', 'https://app.seesaw.me/'],
+        ['Microsoft Teams', 'Video call', 'Microsoft Teams', 'https://teams.microsoft.com/'],
+        ['Zoom', 'Video call', 'Zoom', 'https://zoom.us/'],
+        ['Google Meet', 'Video call', 'Google Meet', 'https://meet.google.com/'],
+        ['Gmail', 'Email', 'Gmail', 'https://mail.google.com/'],
+        ['Outlook', 'Email', 'Outlook', 'https://outlook.office.com/'],
+        ['Google Docs', 'Google Workspace', 'Untitled document - Google Docs', 'https://docs.google.com/document/'],
+        ['Google Slides', 'Google Workspace', 'Untitled presentation - Google Slides', 'https://docs.google.com/presentation/'],
+        ['Google Sheets', 'Google Workspace', 'Untitled spreadsheet - Google Sheets', 'https://docs.google.com/spreadsheets/'],
+        ['Google Forms', 'Google Workspace', 'Untitled form - Google Forms', 'https://docs.google.com/forms/'],
+        ['Google Drive', 'Google Workspace', 'My Drive - Google Drive', 'https://drive.google.com/'],
+        ['Google Calendar', 'Google Workspace', 'Google Calendar', 'https://calendar.google.com/'],
+        ['Google Translate', 'Google Workspace', 'Google Translate', 'https://translate.google.com/'],
+        ['Google Keep', 'Google Workspace', 'Google Keep', 'https://keep.google.com/'],
+        ['Google Maps', 'Google Workspace', 'Google Maps', 'https://www.google.com/maps'],
+        ['Google Account', 'Google Workspace', 'Google Account', 'https://myaccount.google.com/'],
+        ['Google', 'Search', 'Google', 'https://www.google.com/'],
+        ['Khan Academy', 'Study tool', 'Khan Academy | Free Online Courses, Lessons & Practice', 'https://www.khanacademy.org/'],
+        ['IXL', 'Study tool', 'IXL | Math, Language Arts, Science, Social Studies, and Spanish', 'https://www.ixl.com/'],
+        ['Quizlet', 'Study tool', 'Quizlet', 'https://quizlet.com/'],
+        ['Kahoot!', 'Study tool', 'Kahoot!', 'https://kahoot.com/'],
+        ['Desmos', 'Study tool', 'Desmos | Graphing Calculator', 'https://www.desmos.com/calculator'],
+        ['Edpuzzle', 'Study tool', 'Edpuzzle', 'https://edpuzzle.com/'],
+        ['Newsela', 'Study tool', 'Newsela', 'https://newsela.com/'],
+        ['DeltaMath', 'Study tool', 'DeltaMath', 'https://www.deltamath.com/'],
+        ['Wolfram Alpha', 'Study tool', 'Wolfram|Alpha: Computational Intelligence', 'https://www.wolframalpha.com/'],
+        ['Savvas Realize', 'Study tool', 'Savvas Realize', 'https://www.savvasrealize.com/'],
+        ['McGraw Hill', 'Study tool', 'McGraw Hill', 'https://www.mheducation.com/'],
+        ['Nearpod', 'Study tool', 'Nearpod', 'https://nearpod.com/'],
+        ['Turnitin', 'Study tool', 'Turnitin', 'https://www.turnitin.com/'],
+        ['Grammarly', 'Study tool', 'Grammarly', 'https://www.grammarly.com/'],
+        ['CommonLit', 'Study tool', 'CommonLit | Free Reading Passages and Literacy Resources', 'https://www.commonlit.org/'],
+        ['Padlet', 'Study tool', 'Padlet', 'https://padlet.com/'],
+        ['Canva', 'Study tool', 'Canva', 'https://www.canva.com/'],
+        ['Typing.com', 'Study tool', 'Typing.com', 'https://www.typing.com/'],
+        ['Pearson', 'Study tool', 'Pearson', 'https://www.pearson.com/'],
+        ['Blackboard', 'Learning platform', 'Blackboard Learn', 'https://www.blackboard.com/'],
+        ['Google Scholar', 'Reference', 'Google Scholar', 'https://scholar.google.com/'],
+        ['Wikipedia', 'Reference', 'Wikipedia, the free encyclopedia', 'https://www.wikipedia.org/'],
+        ['Britannica', 'Reference', 'Encyclopedia Britannica | Britannica', 'https://www.britannica.com/'],
+        ['Merriam-Webster', 'Reference', "Merriam-Webster: America's Most-Trusted Online Dictionary", 'https://www.merriam-webster.com/']
+    ];
+    const BUILTIN = [
+        { id: 'default', label: 'Math Master (default)', sub: 'Original look', title: DEFAULT_TITLE, icons: [DEFAULT_ICON] },
+        { id: 'hac', label: 'Home Access Center', sub: 'School portal', title: 'Home Access Center', icons: ['Versions/Assets/Pictures/Non-edited/hac.ico'] }
+    ].concat(SITES.map((s, i) => ({ id: 'b' + i, label: s[0], sub: s[1], title: s[2], icons: [TAB_ICON_DIR + iconSlug(s[0]) + '.png'] })));
 
-    // Search / filter
-    function filterPresets(query) {
-        const q = query.trim().toLowerCase();
-        document.querySelectorAll('#disguisePresetGrid .preset-card').forEach(card => {
-            const label    = (card.querySelector('.preset-label')?.textContent   || '').toLowerCase();
-            const sublabel = (card.querySelector('.preset-sublabel')?.textContent || '').toLowerCase();
-            const match = !q || label.includes(q) || sublabel.includes(q);
-            card.classList.toggle('preset-hidden', !match);
+    const $ = id => document.getElementById(id);
+    const store = {
+        load() {
+            try {
+                const v = JSON.parse(localStorage.getItem(CUSTOM_KEY) || '[]');
+                return Array.isArray(v) ? v.filter(p => p && p.id && p.label && p.title && typeof p.icon === 'string') : [];
+            } catch (e) { return []; }
+        },
+        save(list) { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
+    };
+    let rendered = false;
+
+    // Shrink any picture to a 64px PNG so saved presets stay tiny in localStorage.
+    function downscale(src) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const size = 64, canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
+                    const w = img.naturalWidth || size, h = img.naturalHeight || size, scale = Math.min(size / w, size / h);
+                    const dw = w * scale, dh = h * scale;
+                    canvas.getContext('2d').drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
+                    resolve(canvas.toDataURL('image/png'));
+                } catch (e) { reject(e); }
+            };
+            img.onerror = () => reject(new Error('image'));
+            img.src = src;
         });
     }
+    function probe(url) {
+        return new Promise(resolve => {
+            const img = new Image(), timer = setTimeout(() => resolve(''), 4000);
+            img.onload = () => { clearTimeout(timer); resolve(url); };
+            img.onerror = () => { clearTimeout(timer); resolve(''); };
+            img.referrerPolicy = 'no-referrer'; img.src = url;
+        });
+    }
+    // Try to turn a remote icon into a small data: URL so the tab icon keeps working if that site is blocked later.
+    // Needs the server to allow CORS; if it does not, the plain URL is kept.
+    function toDataUrl(url) {
+        return new Promise(resolve => {
+            if (/^data:/.test(url)) { resolve(url); return; }
+            const img = new Image(), timer = setTimeout(() => resolve(url), 4000);
+            img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer';
+            img.onload = () => {
+                clearTimeout(timer);
+                try {
+                    const c = document.createElement('canvas'); c.width = c.height = 64;
+                    const w = img.naturalWidth || 64, h = img.naturalHeight || 64, s = Math.min(64 / w, 64 / h);
+                    c.getContext('2d').drawImage(img, (64 - w * s) / 2, (64 - h * s) / 2, w * s, h * s);
+                    resolve(c.toDataURL('image/png'));
+                } catch (e) { resolve(url); }
+            };
+            img.onerror = () => { clearTimeout(timer); resolve(url); };
+            img.src = url;
+        });
+    }
+    async function apply(title, icons, label, id) {
+        icons = [].concat(icons);
+        let icon = '';
+        for (const url of icons) { const ok = await probe(url); if (ok) { icon = ok; break; } }
+        if (icon) icon = await toDataUrl(icon);
+        // Nothing loaded (blocked network): use a generated letter icon rather than a broken tab icon.
+        if (!icon) icon = letterIconDataUrl(label || title) || icons[0];
+        // Canvas mode overrides the tab, so turn it off or the preset would look like it did nothing.
+        if (typeof isCanvasMode !== 'undefined' && isCanvasMode) {
+            isCanvasMode = false;
+            try { localStorage.setItem('mathmaster_canvas_mode', 'false'); } catch (e) {}
+            const toggle = $('settingsCanvasToggle'); if (toggle) toggle.checked = false;
+        }
+        customTitle = title; customFavicon = icon;
+        try {
+            localStorage.setItem('mathmaster_title', title); localStorage.setItem('mathmaster_favicon', icon);
+            localStorage.setItem(ACTIVE_KEY, JSON.stringify({ id: id || '', title: title, icon: icon }));
+        } catch (e) {}
+        applyTabIdentity();
+        const titleBox = $('settingsTabTitle'); if (titleBox) titleBox.value = title !== DEFAULT_TITLE ? title : '';
+        updateActive();
+    }
+
+    // The card icon is created empty and its pictures are only requested by hydrateIcons() once the Disguise tab is
+    // open. (Native lazy loading inside a hidden, zoomed settings page often never fires, which left blank boxes.)
+    // Each source gets 5 seconds; a source that errors or hangs moves on to the next, and a coloured letter tile is
+    // the last resort, so a card is never left blank.
+    function iconEl(p) {
+        const wrap = document.createElement('span'); wrap.className = 'preset-icon-slot';
+        wrap.dataset.label = p.label; wrap.dataset.sources = JSON.stringify(p.icons); wrap.dataset.state = 'idle';
+        wrap.append(letterTile(p.label));
+        return wrap;
+    }
+    function letterTile(label) {
+        const d = document.createElement('div'); d.className = 'preset-icon preset-icon-letter';
+        d.textContent = (String(label).trim()[0] || '?').toUpperCase(); d.style.background = tileColor(label); d.style.color = '#fff';
+        return d;
+    }
+    function hydrateSlot(slot) {
+        if (slot.dataset.state !== 'idle') return;
+        slot.dataset.state = 'loading';
+        let sources = []; try { sources = JSON.parse(slot.dataset.sources) || []; } catch (e) {}
+        let i = 0;
+        const next = () => {
+            if (i >= sources.length) { slot.dataset.state = 'failed'; return; } // the letter tile stays
+            const url = sources[i++], img = new Image();
+            const timer = setTimeout(() => { img.onload = img.onerror = null; next(); }, 5000);
+            img.className = 'preset-icon'; img.alt = ''; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+            img.onload = () => {
+                clearTimeout(timer);
+                if (!img.naturalWidth) { next(); return; }
+                slot.replaceChildren(img); slot.dataset.state = 'done';
+            };
+            img.onerror = () => { clearTimeout(timer); next(); };
+            img.src = url;
+        };
+        next();
+    }
+    function hydrateIcons() {
+        const slots = Array.from(document.querySelectorAll('#disguisePresetGrid .preset-icon-slot[data-state="idle"]'));
+        // A few at a time, so ~50 favicon requests do not all start at once.
+        let index = 0;
+        const pump = () => { for (let n = 0; n < 6 && index < slots.length; n++) hydrateSlot(slots[index++]); if (index < slots.length) setTimeout(pump, 150); };
+        pump();
+    }
+    function actionButton(symbol, label, onClick) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'preset-act';
+        b.textContent = symbol; b.title = label; b.setAttribute('aria-label', label);
+        b.addEventListener('click', e => { e.stopPropagation(); onClick(); });
+        return b;
+    }
+    function card(p, custom) {
+        const c = document.createElement('div');
+        c.className = 'preset-card'; c.tabIndex = 0; c.setAttribute('role', 'button');
+        c.dataset.id = p.id; c.dataset.title = p.title; c.dataset.icons = p.icons.join('\n'); c.dataset.search = (p.label + ' ' + p.sub + ' ' + p.title).toLowerCase();
+        const text = document.createElement('div'); text.className = 'preset-text';
+        const label = document.createElement('div'); label.className = 'preset-label'; label.textContent = p.label;
+        const sub = document.createElement('div'); sub.className = 'preset-sublabel'; sub.textContent = p.sub;
+        text.append(label, sub); c.append(iconEl(p), text);
+        if (custom) {
+            c.append(actionButton('×', 'Delete preset', () => removeCustom(p)));
+        }
+        const check = document.createElement('div'); check.className = 'preset-check';
+        check.innerHTML = '<svg fill="none" height="10" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 12 12" width="10"><polyline points="2 6 5 9 10 3"></polyline></svg>';
+        c.append(check);
+        c.addEventListener('click', () => apply(p.title, p.icons, p.label, p.id));
+        c.addEventListener('keydown', e => { if (e.target === c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); apply(p.title, p.icons, p.label, p.id); } });
+        return c;
+    }
+    function sectionTitle(text) { const h = document.createElement('div'); h.className = 'preset-section-title'; h.textContent = text; return h; }
+
+    function render() {
+        const grid = $('disguisePresetGrid'); if (!grid) return;
+        const custom = store.load();
+        grid.replaceChildren();
+        if (custom.length) {
+            grid.append(sectionTitle('Your presets'));
+            custom.forEach(p => grid.append(card({ id: p.id, label: p.label, title: p.title, icons: [p.icon], sub: p.title }, true)));
+        }
+        grid.append(sectionTitle('Built-in presets'));
+        BUILTIN.forEach(p => grid.append(card(p, false)));
+        rendered = true;
+        filterPresets($('presetSearchInput') ? $('presetSearchInput').value : '');
+        updateActive();
+        if ($('tab-disguise')?.classList.contains('active')) hydrateIcons(); // re-draw after save/delete while the tab is open
+    }
+    function updateActive() {
+        let active = null;
+        try { active = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null'); } catch (e) {}
+        // Active only while the tab still shows exactly what that preset set; changing the title or icon by hand clears it.
+        const on = !!active && active.title === customTitle && active.icon === customFavicon;
+        document.querySelectorAll('#disguisePresetGrid .preset-card').forEach(c => {
+            c.classList.toggle('active-preset', on && c.dataset.id === active.id);
+        });
+    }
+    function filterPresets(query) {
+        const grid = $('disguisePresetGrid'); if (!grid) return;
+        const q = String(query || '').trim().toLowerCase();
+        let header = null, shown = 0, total = 0;
+        const closeSection = () => { if (header) header.classList.toggle('preset-hidden', shown === 0); };
+        Array.from(grid.children).forEach(el => {
+            if (el.classList.contains('preset-section-title')) { closeSection(); header = el; shown = 0; return; }
+            if (el.classList.contains('preset-empty')) return;
+            const match = !q || (el.dataset.search || '').includes(q);
+            el.classList.toggle('preset-hidden', !match);
+            if (match) { shown++; total++; }
+        });
+        closeSection();
+        let empty = grid.querySelector('.preset-empty');
+        if (!total && q) {
+            if (!empty) { empty = document.createElement('div'); empty.className = 'preset-empty'; empty.textContent = 'No presets match that search.'; grid.append(empty); }
+        } else if (empty) empty.remove();
+    }
+
+    // ── Save your own / delete ──
+    function removeCustom(p) {
+        if (!confirm('Delete the preset "' + p.label + '"?')) return;
+        store.save(store.load().filter(x => x.id !== p.id));
+        render();
+    }
+    // Saves whatever tab title and icon are active right now (set with Tab Title / Tab Icon above, or a preset).
+    async function saveCurrent() {
+        const btn = $('presetSaveBtn');
+        const suggested = customTitle !== DEFAULT_TITLE ? customTitle : '';
+        const answer = prompt('Name this preset:', suggested);
+        if (answer === null) return;
+        const name = answer.trim().slice(0, 40);
+        if (!name) { alert('Give the preset a name first.'); return; }
+        let icon = customFavicon || DEFAULT_ICON;
+        if (/^data:/.test(icon) && icon.length > 30000) { try { icon = await downscale(icon); } catch (e) {} }
+        const list = store.load();
+        const existing = list.find(p => p.label.toLowerCase() === name.toLowerCase());
+        let savedId;
+        if (existing) { existing.label = name; existing.title = customTitle; existing.icon = icon; savedId = existing.id; }
+        else { savedId = 'c' + Date.now().toString(36); list.push({ id: savedId, label: name, title: customTitle, icon: icon }); }
+        if (!store.save(list)) { alert("Couldn't save the preset: this browser's storage is full. Try a smaller icon or delete a preset."); return; }
+        try { localStorage.setItem(ACTIVE_KEY, JSON.stringify({ id: savedId, title: customTitle, icon: customFavicon })); } catch (e) {}
+        render();
+        if (btn) { const t = btn.textContent; btn.textContent = 'Saved ✓'; setTimeout(() => { btn.textContent = t; }, 1500); }
+    }
+    function wire() {
+        const save = $('presetSaveBtn'); if (save) save.addEventListener('click', saveCurrent);
+        const titleBox = $('settingsTabTitle'); if (titleBox) titleBox.addEventListener('input', updateActive);
+        render(); // draw the list at load so it is never empty; icon pictures are only requested when the tab is opened (hydrateIcons)
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+
+    window.applyDisguisePreset = apply;
+    window.filterPresets = filterPresets;
+    window.renderTabPresets = () => { if (rendered) updateActive(); else render(); hydrateIcons(); };
+})();
+
+
+// === MINI MUSIC QUEUE + SEARCH (inside the mixer) ===
+// Two small, collapsed-by-default tabs under the music transport in the System Mixer and the in-game
+// mixer: "Up next" (the queue) and "Search" (find a track, play it or add it next). The Music app in the
+// iframe owns the real queue; this only mirrors it and sends commands back over postMessage.
+(function () {
+    const state = { upcoming: [], busy: false, searchId: 0, lastQuery: '', results: [], error: '', searching: false };
+    const panels = []; // one per mixer that hosts the music strip
+
+    function musicWindow() { return document.getElementById('musicFrame')?.contentWindow || null; }
+    function sendToMusic(message) {
+        if (window.LudusCore?.apps.deliver('app-music', { target: 'music', ...message })) return; // wakes Music if it was unloaded
+        const win = musicWindow(); if (win) win.postMessage({ target: 'music', ...message }, '*');
+    }
+    function el(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; }
+    function safeThumb(url) { return /^https:\/\//i.test(String(url || '')) ? String(url) : ''; }
+
+    function thumb(url) {
+        const box = el('span', 'mm-thumb');
+        const src = safeThumb(url);
+        if (src) { const img = el('img'); img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.src = src; img.onerror = () => img.remove(); box.appendChild(img); }
+        else box.textContent = '♫';
+        return box;
+    }
+    function rowButton(label, title, onClick, extra) {
+        const button = el('button', 'mm-mini' + (extra ? ' ' + extra : ''), label);
+        button.type = 'button'; button.title = title; button.setAttribute('aria-label', title);
+        button.addEventListener('click', event => { event.stopPropagation(); onClick(button); });
+        return button;
+    }
+
+    function build(host) {
+        const root = el('div', 'mm-root');
+        const tabs = el('div', 'mm-tabs');
+        const queueTab = el('button', 'mm-tab'); queueTab.type = 'button'; queueTab.setAttribute('aria-expanded', 'false');
+        queueTab.append('Up next ', el('span', 'mm-count', '0'));
+        const searchTab = el('button', 'mm-tab', 'Search'); searchTab.type = 'button'; searchTab.setAttribute('aria-expanded', 'false');
+        tabs.append(queueTab, searchTab);
+
+        const queuePanel = el('div', 'mm-panel'); queuePanel.hidden = true;
+        const queueList = el('div', 'mm-list');
+        queuePanel.appendChild(queueList);
+
+        const searchPanel = el('div', 'mm-panel'); searchPanel.hidden = true;
+        const form = el('form', 'mm-search');
+        const input = el('input'); input.type = 'search'; input.placeholder = 'Search songs to play or add'; input.autocomplete = 'off'; input.maxLength = 120; input.setAttribute('aria-label', 'Search music');
+        form.appendChild(input);
+        const resultList = el('div', 'mm-list');
+        searchPanel.append(form, resultList);
+
+        root.append(tabs, queuePanel, searchPanel);
+        host.appendChild(root);
+
+        const panel = { root, queueTab, searchTab, queuePanel, searchPanel, queueList, resultList, input, open: null };
+        function setOpen(which) {
+            panel.open = panel.open === which ? null : which;
+            queuePanel.hidden = panel.open !== 'queue'; searchPanel.hidden = panel.open !== 'search';
+            queueTab.classList.toggle('active', panel.open === 'queue'); searchTab.classList.toggle('active', panel.open === 'search');
+            queueTab.setAttribute('aria-expanded', String(panel.open === 'queue')); searchTab.setAttribute('aria-expanded', String(panel.open === 'search'));
+            if (panel.open === 'queue') sendToMusic({ action: 'requestQueue' });
+            if (panel.open === 'search') setTimeout(() => input.focus(), 0);
+        }
+        queueTab.addEventListener('click', () => setOpen('queue'));
+        searchTab.addEventListener('click', () => setOpen('search'));
+
+        // The music iframe and the game iframe both listen for keys; keep typing in the box from triggering hotkeys.
+        ['keydown', 'keyup', 'keypress'].forEach(type => input.addEventListener(type, event => { event.stopPropagation(); }));
+        let timer = 0;
+        const run = () => { clearTimeout(timer); runSearch(input.value.trim()); };
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 450); });
+        form.addEventListener('submit', event => { event.preventDefault(); run(); });
+
+        panels.push(panel); renderQueue(panel); renderResults(panel);
+        return panel;
+    }
+
+    function renderQueue(panel) {
+        const list = panel.queueList; list.replaceChildren();
+        panel.queueTab.querySelector('.mm-count').textContent = String(state.upcoming.length);
+        if (!state.upcoming.length) { list.appendChild(el('div', 'mm-empty', state.busy ? 'Finding songs…' : 'Nothing queued. Search to add a song.')); return; }
+        state.upcoming.slice(0, 25).forEach(item => {
+            const row = el('div', 'mm-row'); row.tabIndex = 0; row.title = 'Play now';
+            const text = el('span', 'mm-text'); text.append(el('b', '', item.title), el('small', '', item.artist));
+            row.append(thumb(item.thumbnail), text, rowButton('×', 'Remove from queue', () => sendToMusic({ action: 'queueRemove', index: item.index })));
+            const jump = () => sendToMusic({ action: 'queueJump', index: item.index });
+            row.addEventListener('click', jump); row.addEventListener('keydown', event => { if (event.key === 'Enter') jump(); });
+            list.appendChild(row);
+        });
+        if (state.busy) list.appendChild(el('div', 'mm-empty', 'Finding more songs…'));
+    }
+
+    function renderResults(panel) {
+        const list = panel.resultList; list.replaceChildren();
+        if (state.searching) { list.appendChild(el('div', 'mm-empty', 'Searching…')); return; }
+        if (state.error) { list.appendChild(el('div', 'mm-empty', state.error)); return; }
+        if (!state.lastQuery) { list.appendChild(el('div', 'mm-empty', 'Type a song or artist.')); return; }
+        if (!state.results.length) { list.appendChild(el('div', 'mm-empty', 'No songs found.')); return; }
+        state.results.forEach(song => {
+            const row = el('div', 'mm-row'); row.tabIndex = 0; row.title = 'Play now';
+            const text = el('span', 'mm-text'); text.append(el('b', '', song.title), el('small', '', song.artist));
+            const add = rowButton('＋', 'Play next', button => { sendToMusic({ action: 'queueTrack', song }); button.textContent = '✓'; button.classList.add('done'); setTimeout(() => { button.textContent = '＋'; button.classList.remove('done'); }, 1400); });
+            row.append(thumb(song.thumbnail), text, add);
+            const play = () => sendToMusic({ action: 'playTrack', song });
+            row.addEventListener('click', play); row.addEventListener('keydown', event => { if (event.key === 'Enter') play(); });
+            list.appendChild(row);
+        });
+    }
+
+    function runSearch(query) {
+        if (query === state.lastQuery && !state.error) return;
+        state.lastQuery = query; state.error = ''; state.results = [];
+        if (!query) { state.searching = false; panels.forEach(renderResults); return; }
+        state.searching = true; state.searchId += 1; panels.forEach(renderResults);
+        sendToMusic({ action: 'search', query, id: state.searchId });
+    }
+
+    function onMusicMessage(event) {
+        const data = event.data;
+        if (!data || data.source !== 'music' || (data.kind !== 'queue' && data.kind !== 'searchResults')) return false;
+        // Only trust the music iframe itself.
+        if (event.source !== musicWindow()) return true;
+        if (data.kind === 'queue') {
+            state.upcoming = (Array.isArray(data.upcoming) ? data.upcoming : []).map(item => ({ index: Number(item.index), videoId: String(item.videoId || ''), title: String(item.title || 'Unknown title'), artist: String(item.artist || ''), thumbnail: String(item.thumbnail || '') })).filter(item => Number.isInteger(item.index));
+            state.busy = Boolean(data.busy); panels.forEach(renderQueue);
+        } else if (data.id === state.searchId) {
+            state.searching = false; state.error = data.error ? String(data.error) : '';
+            state.results = (Array.isArray(data.results) ? data.results : []).filter(song => /^[\w-]{11}$/.test(String(song.videoId || ''))).map(song => ({ videoId: String(song.videoId), title: String(song.title || 'Unknown title'), artist: String(song.artist || ''), album: String(song.album || ''), thumbnail: safeThumb(song.thumbnail), duration: Number(song.duration) || 0 }));
+            panels.forEach(renderResults);
+        }
+        return true;
+    }
+    window.addEventListener('message', onMusicMessage);
+
+    function mount() {
+        ['mixer-music-section', 'game-mixer-music-section'].forEach(id => {
+            const section = document.getElementById(id); if (!section || section.querySelector('.mm-root')) return;
+            const host = el('div', 'mm-host' + (id.startsWith('game-') ? ' mm-compact' : ''));
+            const rule = section.querySelector(':scope > hr');
+            rule ? section.insertBefore(host, rule) : section.appendChild(host);
+            build(host);
+        });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+})();

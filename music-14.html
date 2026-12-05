@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Ludus Music</title>
-  <script src="ludus-servers-2.js"></script>
-  <script src="ludus-core-2.js"></script>
+  <!-- Optional: if this file is deployed, fullscreen fills the tab instead. -->
+  <script src="ludus-fullscreen.js"></script>
+  <script src="ludus-servers-3.js"></script>
+  <script src="ludus-core-4.js"></script>
   <style>
 /* =========================================================
    Ludus Music — glass theme
@@ -1058,7 +1060,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     <iframe id="monochrome-frame" class="monochrome-frame" title="Monochrome" allow="autoplay; fullscreen" style="display:none"></iframe>
   </div>
 
-  <dialog id="resolver-dialog"><form method="dialog"><h2>Music settings</h2><div class="offline-settings"><div class="section-sep" style="margin-top:0;padding-top:0;border-top:0">Your own resolver</div><small>Run the Ludus resolver (<code>yt.js</code> with yt-dlp) yourself and paste its https address. Built-in servers remain Servers 1 and 2; your first address is Server 3.</small><input id="custom-resolver-input" type="url" placeholder="https://your-resolver.example.com/resolve" autocomplete="off" spellcheck="false" style="margin:0"><small id="custom-resolver-note"></small><div id="dev-resolver-block" hidden style="display:grid;gap:9px"><div class="section-sep">Built-in server · developers only</div><small>Currently <code id="dev-resolver-value"></code>. Read-only — to connect to your own server, use "Your own resolver" above instead.</small></div></div><div class="offline-settings"><label><input id="download-mode" type="checkbox"> Download mode</label><small>After a song starts cleanly, keep a temporary browser copy and remove it when playback finishes.</small><label><input id="download-videos" type="checkbox"> Include music videos</label><small>Also saves a lower-resolution music video where available. Video bundles use far more of your 1 GB download space, so fewer songs will fit.</small><label><input id="download-lyrics" type="checkbox"> Include lyrics</label><small>Saves available lyrics with each download. Lyrics use very little space.</small><label class="select-row">Songs downloaded at once <select id="download-parallel"><option value="1">1 (slowest, gentlest)</option><option value="2">2</option><option value="3">3 (recommended)</option><option value="4">4</option><option value="5">5 (fastest)</option></select></label><small>Each song is also fetched in parallel pieces. If your server struggles, lower this.</small><label class="select-row">Default lyrics provider <select id="lyrics-provider-default"></select></label><small>Used for every song. Pick a different provider for one song from the dropdown in the lyrics panel.</small><label><input id="confirm-delete-download" type="checkbox"> Ask before deleting a download</label><small>Clicking the check mark on a downloaded song removes it. Leave this on to get a confirmation first.</small><label><input id="compress-downloads" type="checkbox"> Compress new downloads</label><small id="compress-note">Re-encodes each song to Opus so it takes roughly 3–6× less space (more songs fit in your 1 GB). It is lossy, so quality drops a little. Off by default.</small><label class="select-row">Compression level <select id="compress-quality"><option value="48">Light · 48 kbps stereo</option><option value="32">Small · 32 kbps mono</option><option value="20">Smallest · 20 kbps mono</option></select></label><button type="button" id="compress-existing">Compress existing downloads</button><div class="section-sep">Keep downloads on any address</div><small>Browser storage belongs to a single web address, so downloads don't follow you to a different domain. Export a file, or link a folder on your computer, and your music works from any address.</small><div class="offline-row"><button type="button" id="export-downloads">Export to file</button><button type="button" id="import-downloads">Import from file</button><input id="import-downloads-file" type="file" accept=".ludusmusic" hidden></div><div id="folder-controls"><small id="folder-status"></small><small>Songs are saved in the folder as protected .ludus files that only this app can open. Older plain song files are converted automatically, or when you press Sync now.</small><div class="offline-row"><button type="button" id="pick-download-folder">Choose backup folder…</button><button type="button" id="sync-folder" hidden>Sync now</button><button type="button" id="unlink-folder" hidden>Unlink</button></div></div><small>Downloads stay on this device. They are never included in cloud saves or in site backup exports, since they would make those files huge. Your playlists, likes and settings are still backed up.</small><small id="offline-cache-status">Offline library: checking…</small><button type="button" id="clear-offline-cache">Clear offline cache</button></div><div class="dialog-actions"><button value="cancel">Cancel</button><button id="save-resolver" class="primary" value="default">Save</button></div></form></dialog>
+  <dialog id="resolver-dialog"><form method="dialog"><h2>Music settings</h2><div class="offline-settings"><div class="section-sep" style="margin-top:0;padding-top:0;border-top:0">Your own resolver</div><small>Run the Ludus resolver (<code>yt.js</code> with yt-dlp) yourself and paste its https address. Built-in servers remain Servers 1 and 2; your first address is Server 3.</small><input id="custom-resolver-input" type="url" placeholder="https://your-resolver.example.com/resolve" autocomplete="off" spellcheck="false" style="margin:0"><small id="custom-resolver-note"></small><div id="dev-resolver-block" hidden style="display:grid;gap:9px"><div class="section-sep">Built-in server · developers only</div><small>Currently <code id="dev-resolver-value"></code>. Read-only — to connect to your own server, use "Your own resolver" above instead.</small></div></div><div class="offline-settings"><label><input id="download-mode" type="checkbox"> Download mode</label><small>Each song starts streaming, downloads to a temporary browser copy and then plays from that copy. The next song is downloaded ahead for a smooth change. Copies are deleted when the song ends.</small><label><input id="download-videos" type="checkbox"> Include music videos</label><small>Also saves a lower-resolution music video where available. Video bundles use far more of your 1 GB download space, so fewer songs will fit.</small><label><input id="download-lyrics" type="checkbox"> Include lyrics</label><small>Saves available lyrics with each download. Lyrics use very little space.</small><label class="select-row">Songs downloaded at once <select id="download-parallel"><option value="1">1 (slowest, gentlest)</option><option value="2">2</option><option value="3">3 (recommended)</option><option value="4">4</option><option value="5">5 (fastest)</option></select></label><small>Each song is also fetched in parallel pieces. If your server struggles, lower this.</small><label class="select-row">Default lyrics provider <select id="lyrics-provider-default"></select></label><small>Used for every song. Pick a different provider for one song from the dropdown in the lyrics panel.</small><label><input id="confirm-delete-download" type="checkbox"> Ask before deleting a download</label><small>Clicking the check mark on a downloaded song removes it. Leave this on to get a confirmation first.</small><label><input id="compress-downloads" type="checkbox"> Compress new downloads</label><small id="compress-note">Re-encodes each song to Opus so it takes roughly 3–6× less space (more songs fit in your 1 GB). It is lossy, so quality drops a little. Off by default.</small><label class="select-row">Compression level <select id="compress-quality"><option value="48">Light · 48 kbps stereo</option><option value="32">Small · 32 kbps mono</option><option value="20">Smallest · 20 kbps mono</option></select></label><button type="button" id="compress-existing">Compress existing downloads</button><div class="section-sep">Keep downloads on any address</div><small>Browser storage belongs to a single web address, so downloads don't follow you to a different domain. Export a file, or link a folder on your computer, and your music works from any address.</small><div class="offline-row"><button type="button" id="export-downloads">Export to file</button><button type="button" id="import-downloads">Import from file</button><input id="import-downloads-file" type="file" accept=".ludusmusic" hidden></div><div id="folder-controls"><small id="folder-status"></small><small>Songs are saved in the folder as protected .ludus files that only this app can open. Older plain song files are converted automatically, or when you press Sync now.</small><div class="offline-row"><button type="button" id="pick-download-folder">Choose backup folder…</button><button type="button" id="sync-folder" hidden>Sync now</button><button type="button" id="unlink-folder" hidden>Unlink</button></div></div><small>Downloads stay on this device. They are never included in cloud saves or in site backup exports, since they would make those files huge. Your playlists, likes and settings are still backed up.</small><small id="offline-cache-status">Offline library: checking…</small><button type="button" id="clear-offline-cache">Clear offline cache</button></div><div class="dialog-actions"><button value="cancel">Cancel</button><button id="save-resolver" class="primary" value="default">Save</button></div></form></dialog>
   <dialog id="resolver-fallback-dialog"><form method="dialog"><h2>Music server is unavailable</h2><p>Would you like to open Monochrome instead, or stay here and keep trying this music server?</p><div class="dialog-actions"><button id="resolver-fallback-stay" value="stay">Stay here</button><button id="resolver-fallback-redirect" class="primary" type="button">Open Monochrome</button></div></form></dialog>
   <dialog id="folder-restore-dialog"><form method="dialog"><h2>Load your downloads?</h2><p id="folder-restore-message"></p><small>Your browser will ask for permission to open the folder. Your songs then load the same way as Sync now.</small><div class="dialog-actions"><button value="later">Not now</button><button id="folder-restore-ok" class="primary" type="button">Choose folder…</button></div></form></dialog>
   <dialog id="confirm-dialog"><form method="dialog"><h2 id="confirm-title">Are you sure?</h2><p id="confirm-message"></p><label class="confirm-check" id="confirm-check-row" hidden><input type="checkbox" id="confirm-check"><span id="confirm-check-label"></span></label><div class="dialog-actions"><button value="cancel">Cancel</button><button id="confirm-ok" class="danger" value="confirm">Delete</button></div></form></dialog>
@@ -1070,7 +1072,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
 
   <div class="import-stack" id="import-stack" aria-live="polite"></div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-
+  
 
   <!-- Start the relay while the rest of the page finishes loading. -->
   <script>
@@ -1160,7 +1162,8 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
                 const { ScramjetController } = $scramjetLoadController();
                 _sc = new ScramjetController({
                     prefix: '/scramjet/',
-                    wisp:   window.LudusServers?.proxy?.active?.()?.url,
+                    // The default proxy from Settings (the other server only if that one is not answering).
+                    wisp:   (await window.LudusCore?.servers?.proxy?.ready?.()) || window.LudusServers?.proxy?.active?.()?.url,
                     files: {
                         wasm: '/p/scram/scramjet.wasm.wasm',
                         all:  '/p/scram/scramjet.all.js',
@@ -1255,7 +1258,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     lyrics: { videoId: null, lines: [], index: -1, source: '', retryAt: 0 }, captionsCache: {},
     streamController: null, playbackRequest: 0, previewController: null, previewRequest: 0, lyricRetryTimer: null,
     resolverFallbackOffered: false, musicVideo: null,
-    downloadMode: load('ludus_music_download_mode', false), downloadVideos: load('ludus_music_download_videos', false), downloadLyrics: load('ludus_music_download_lyrics', true), compressDownloads: load('ludus_music_compress_downloads', false), compressKbps: [48, 32, 20].includes(load('ludus_music_compress_kbps', 32)) ? load('ludus_music_compress_kbps', 32) : 32, folderHandle: null, compressJob: null, offlineTracks: load('ludus_music_offline_tracks', {}), offlineLyrics: load('ludus_music_offline_lyrics', {}), temporaryCacheId: null, offlineObjectUrl: null, offlineVideoObjectUrl: null, streamObjectUrl: null,
+    downloadMode: load('ludus_music_download_mode', false), downloadVideos: load('ludus_music_download_videos', false), downloadLyrics: load('ludus_music_download_lyrics', true), compressDownloads: load('ludus_music_compress_downloads', false), compressKbps: [48, 32, 20].includes(load('ludus_music_compress_kbps', 32)) ? load('ludus_music_compress_kbps', 32) : 32, folderHandle: null, compressJob: null, offlineTracks: load('ludus_music_offline_tracks', {}), offlineLyrics: load('ludus_music_offline_lyrics', {}), offlineObjectUrl: null, offlineVideoObjectUrl: null, streamObjectUrl: null,
     queues: load('ludus_music_queues', [{ id: 'main', name: 'Main queue', queue: [], index: -1, queueMode: 'collection' }]), activeQueueId: load('ludus_music_active_queue', 'main'),
     get resolver() { return activeResolver(); }
   };
@@ -1337,6 +1340,8 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     save('ludus_music_playlists', state.playlists);
   }
   const offlineKey = (type, id) => `${type}:${id}`;
+  // Download mode's temporary copies (the song playing and the one after it): videoId -> { controller, promise, blob }.
+  const temps = new Map();
   let offlineDbPromise;
   function openOfflineDb() {
     if (offlineDbPromise) return offlineDbPromise;
@@ -1349,7 +1354,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     return offlineDbPromise;
   }
   async function offlineRecord(key) { const db = await openOfflineDb(); return new Promise((resolve, reject) => { const request = db.transaction(OFFLINE_STORE).objectStore(OFFLINE_STORE).get(key); request.onsuccess = () => resolve(request.result || null); request.onerror = () => reject(request.error); }); }
-  async function offlineUsage() { const db = await openOfflineDb(); return new Promise((resolve, reject) => { const request = db.transaction(OFFLINE_STORE).objectStore(OFFLINE_STORE).getAll(); request.onsuccess = () => resolve(request.result.reduce((total, item) => total + Number(item.bytes || item.blob?.size || 0), 0)); request.onerror = () => reject(request.error); }); }
+  async function offlineUsage() { const db = await openOfflineDb(); return new Promise((resolve, reject) => { const request = db.transaction(OFFLINE_STORE).objectStore(OFFLINE_STORE).getAll(); request.onsuccess = () => resolve(request.result.reduce((total, item) => total + (item.type === 'temp' ? 0 : Number(item.bytes || item.blob?.size || 0)), 0)); request.onerror = () => reject(request.error); }); }
   async function putOfflineBlob(key, blob, meta = {}) {
     const existing = await offlineRecord(key); const used = await offlineUsage();
     if (used - Number(existing?.bytes || 0) + blob.size > OFFLINE_MAX_BYTES) throw new StorageFullError();
@@ -1433,37 +1438,94 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   }
   /* ogg:end */
   const COMPRESS_MAX_SECONDS = 30 * 60; // decoding holds the whole song in memory, so very long tracks are stored as they are
+  // How many songs are compressed at the same time: 2 to 4 depending on cores, 2 on low-memory machines (each holds its decoded audio).
+  const COMPRESS_WORKERS = Math.max(2, Math.min((navigator.deviceMemory || 8) <= 4 ? 2 : 4, (navigator.hardwareConcurrency || 4) - 1));
   function audioCompressionSupported() { return typeof AudioEncoder === 'function' && typeof AudioData === 'function' && Boolean(window.OfflineAudioContext || window.webkitOfflineAudioContext); }
-  async function compressAudio(blob, kbps, report = null) {
-    const channels = kbps > 32 ? 2 : 1, rate = 48000;
-    const config = { codec: 'opus', sampleRate: rate, numberOfChannels: channels, bitrate: kbps * 1000 };
-    const support = await AudioEncoder.isConfigSupported(config).catch(() => null);
-    if (!support?.supported) throw new Error('This browser cannot encode Opus.');
-    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    // Decoding on an offline context also resamples the song to 48 kHz, which keeps memory use down.
-    report?.('Compressing · preparing audio', 0);
-    const decoded = await new Offline(2, 1, rate).decodeAudioData(await blob.arrayBuffer());
-    if (decoded.duration > COMPRESS_MAX_SECONDS) throw new Error('Track is too long to compress.');
-    const frames = Math.ceil(decoded.duration * rate);
-    const mixer = new Offline(channels, frames, rate); const source = mixer.createBufferSource();
-    source.buffer = decoded; source.connect(mixer.destination); source.start(); // an offline destination with 1 channel mixes stereo down to mono
-    const rendered = await mixer.startRendering();
+  // PCM channels -> Opus packets -> Ogg file. Runs inside a worker (its source is copied there), or here if workers are blocked.
+  async function encodeOpusPlanes(planes, kbps, report) {
+    const rate = 48000, channels = planes.length, frames = planes[0].length;
+    const plain = { codec: 'opus', sampleRate: rate, numberOfChannels: channels, bitrate: kbps * 1000 };
+    // 60 ms packets and a lighter search make encoding much quicker for a difference that is very hard to hear.
+    const quick = { ...plain, opus: { frameDuration: 60000, complexity: 5 } };
+    const supported = async config => Boolean((await AudioEncoder.isConfigSupported(config).catch(() => null))?.supported);
+    const config = (await supported(quick)) ? quick : plain;
+    if (config === plain && !(await supported(plain))) throw new Error('This browser cannot encode Opus.');
     const packets = []; let failure = null;
-    const encoder = new AudioEncoder({ output: chunk => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); packets.push({ data, samples: Math.round((chunk.duration || 20000) / 1e6 * rate) }); }, error: error => { failure = error; } });
+    const encoder = new AudioEncoder({
+      output: chunk => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); packets.push({ data, samples: Math.round((chunk.duration || config.opus?.frameDuration || 20000) / 1e6 * rate) }); },
+      error: error => { failure = error; },
+    });
     encoder.configure(config);
-    const planes = Array.from({ length: channels }, (_, channel) => rendered.getChannelData(channel)); const step = rate; // one second at a time
+    const step = rate * 2; // two seconds at a time
     for (let start = 0; start < frames; start += step) {
       const count = Math.min(step, frames - start); const samples = new Float32Array(count * channels);
       planes.forEach((plane, channel) => samples.set(plane.subarray(start, start + count), channel * count));
       const audioData = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: count, numberOfChannels: channels, timestamp: Math.round(start / rate * 1e6), data: samples });
       encoder.encode(audioData); audioData.close();
-      report?.('Compressing', start / frames);
+      // Wait on the encoder's own "dequeue" event: timers are slowed to a crawl in background tabs, which stalled compression.
+      while (encoder.encodeQueueSize > 4 && !failure) await new Promise(resolve => {
+        const done = () => { clearTimeout(timer); encoder.removeEventListener('dequeue', done); resolve(); };
+        const timer = setTimeout(done, 100); encoder.addEventListener('dequeue', done);
+      });
       if (failure) throw failure;
-      while (encoder.encodeQueueSize > 8 && !failure) await new Promise(resolve => setTimeout(resolve, 8));
+      report?.(start / frames);
     }
     await encoder.flush(); encoder.close();
     if (failure) throw failure;
     return muxOggOpus(packets, { channels, inputRate: rate });
+  }
+  let encoderWorkerUrl = null;
+  function encoderWorker() {
+    if (!encoderWorkerUrl) {
+      const source = [
+        `const OGG_CRC_TABLE = new Uint32Array(${JSON.stringify(Array.from(OGG_CRC_TABLE))});`,
+        oggCrc.toString(), oggPage.toString(), muxOggOpus.toString(), encodeOpusPlanes.toString(),
+        `onmessage = async ({ data }) => {
+          try { postMessage({ blob: await encodeOpusPlanes(data.planes, data.kbps, progress => postMessage({ progress })) }); }
+          catch (error) { postMessage({ error: String(error && error.message || error) }); }
+        };
+        postMessage({ ready: true });`,
+      ].join('\n');
+      encoderWorkerUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    }
+    return new Worker(encoderWorkerUrl);
+  }
+  function encodeOffThread(planes, kbps, report) {
+    let worker;
+    try { worker = encoderWorker(); } catch { return encodeOpusPlanes(planes, kbps, report); }
+    return new Promise((resolve, reject) => {
+      let ready = false, watchdog = 0;
+      const finish = () => { clearTimeout(watchdog); worker.terminate(); };
+      const arm = () => { clearTimeout(watchdog); watchdog = setTimeout(() => { finish(); reject(new Error('Compression stopped responding')); }, 90000); };
+      worker.onmessage = ({ data }) => {
+        arm();
+        if (data.ready) { ready = true; worker.postMessage({ planes, kbps }, planes.map(plane => plane.buffer)); return; }
+        if (data.progress !== undefined) return report?.(data.progress);
+        finish(); if (data.blob) resolve(data.blob); else reject(new Error(data.error || 'Compression failed'));
+      };
+      worker.onerror = event => {
+        event.preventDefault(); finish();
+        if (ready) reject(new Error('Compression failed')); else encodeOpusPlanes(planes, kbps, report).then(resolve, reject);
+      };
+      arm();
+    });
+  }
+  async function compressAudio(blob, kbps, report = null) {
+    const channels = kbps > 32 ? 2 : 1, rate = 48000;
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    // Decoding on an offline context also resamples the song to 48 kHz, which keeps memory use down.
+    report?.('Compressing · preparing audio', 0);
+    const decoded = await new Offline(2, 1, rate).decodeAudioData(await blob.arrayBuffer());
+    if (decoded.duration > COMPRESS_MAX_SECONDS) throw new Error('Track is too long to compress.');
+    const left = decoded.getChannelData(0), right = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : left;
+    let planes;
+    if (channels === 2) planes = [left.slice(), right.slice()];
+    else { // mixed to mono here, which replaces a whole second rendering pass
+      const mono = new Float32Array(left.length);
+      for (let i = 0; i < mono.length; i++) mono[i] = (left[i] + right[i]) * .5;
+      planes = [mono];
+    }
+    return encodeOffThread(planes, kbps, ratio => report?.('Compressing', ratio));
   }
   // Returns a clearly smaller Blob, or null when compression isn't possible or isn't worth it (the original is then kept).
   async function maybeCompress(blob, kbps = state.compressKbps, report = null) {
@@ -1479,18 +1541,25 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     const kbps = Number($('#compress-quality')?.value) || state.compressKbps;
     const ok = await confirmDialog(`${ids.length} download${ids.length === 1 ? ' is' : 's are'} re-encoded to Opus at ${kbps} kbps. This is lossy and can't be undone.`, { title: 'Compress existing downloads?', confirmLabel: 'Compress' });
     if (!ok) return;
-    const job = state.compressJob = { cancelled: false }; const label = button?.textContent; let freed = 0, done = 0, skipped = 0;
-    for (const [position, id] of ids.entries()) {
-      if (job.cancelled) break; if (button) button.textContent = `Stop · ${position + 1}/${ids.length}`;
-      try {
-        const key = offlineKey('audio', id); const record = await offlineRecord(key); const entry = state.offlineTracks[id];
-        if (!record?.blob || !entry) { skipped++; continue; }
-        const smaller = await maybeCompress(record.blob, kbps); if (!smaller) { skipped++; continue; }
-        await putOfflineBlob(key, smaller, { type: 'audio', videoId: id, temporary: false });
-        Object.assign(entry, { bytes: smaller.size, codec: 'opus', kbps, originalBytes: record.blob.size }); save('ludus_music_offline_tracks', state.offlineTracks);
-        freed += record.blob.size - smaller.size; done++; mirrorToFolder(id);
-      } catch { skipped++; }
-    }
+    const job = state.compressJob = { cancelled: false }; const label = button?.textContent; let freed = 0, done = 0, skipped = 0, started = 0, cursor = 0;
+    const worker = async () => {
+      while (cursor < ids.length && !job.cancelled) {
+        const id = ids[cursor++];
+        await cpuPool.run(async () => {
+          if (job.cancelled) return;
+          if (button) button.textContent = `Stop · ${++started}/${ids.length}`;
+          try {
+            const key = offlineKey('audio', id); const record = await offlineRecord(key); const entry = state.offlineTracks[id];
+            if (!record?.blob || !entry) { skipped++; return; }
+            const smaller = await maybeCompress(record.blob, kbps); if (!smaller || !state.offlineTracks[id]) { skipped++; return; }
+            await putOfflineBlob(key, smaller, { type: 'audio', videoId: id, temporary: false });
+            Object.assign(entry, { bytes: smaller.size, codec: 'opus', kbps, originalBytes: record.blob.size }); save('ludus_music_offline_tracks', state.offlineTracks);
+            freed += record.blob.size - smaller.size; done++; mirrorToFolder(id);
+          } catch { skipped++; }
+        });
+      }
+    };
+    await Promise.all(Array.from({ length: COMPRESS_WORKERS }, worker));
     state.compressJob = null; if (button) button.textContent = label; updateOfflineStatus();
     toast(`Compressed ${done} song${done === 1 ? '' : 's'}${done ? `, freed ${formatBytes(freed)}` : ''}${job.cancelled ? ' · stopped' : ''}${skipped ? ` · ${skipped} left as they were` : ''}.`);
   }
@@ -1934,7 +2003,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   //     is retried on its own, so a hiccup costs one piece, not the whole song;
   //   - a song that fails is retried (fresh link, other server if needed) and then SKIPPED: the rest carry on, and the
   //     failures are listed at the end with a "Retry failed" button;
-  //   - compression is its own stage (one at a time) and lyrics / video / folder copy happen afterwards in the background,
+  //   - compression is its own stage (several songs at once, in background workers) and lyrics / video / folder copy happen afterwards in the background,
   //     so none of them hold up the next download.
   const DOWNLOAD_ATTEMPTS = 3, CHUNK_BYTES = 1024 * 1024, CHUNKS_PER_SONG = 4, CHUNK_STALL_MS = 20000, CHUNK_RETRIES = 3;
   const downloadParallel = () => Math.min(5, Math.max(1, Number(load('ludus_music_download_parallel', 3)) || 3));
@@ -1946,12 +2015,12 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   const dlPool = limit => {
     let running = 0; const waiters = [];
     const next = () => { while (running < limit() && waiters.length) { running++; waiters.shift()(); } };
-    return { run: async task => { await new Promise(resolve => { waiters.push(resolve); next(); }); try { return await task(); } finally { running--; next(); } }, get waiting() { return waiters.length; } };
+    return { run: async (task, urgent = false) => { await new Promise(resolve => { urgent ? waiters.unshift(resolve) : waiters.push(resolve); next(); }); try { return await task(); } finally { running--; next(); } }, get waiting() { return waiters.length; } };
   };
   // Browsers open at most 6 connections to one server (HTTP/1.1). Using all 6 for download pieces made every other request to
   // the server (search, play, lyrics, the server monitor) wait behind a piece for seconds, so one stays free for those.
   const CHUNK_CONNECTIONS = 5;
-  const netPool = dlPool(downloadParallel), cpuPool = dlPool(() => 1), chunkPool = dlPool(() => CHUNK_CONNECTIONS), extrasPool = dlPool(() => 2);
+  const netPool = dlPool(downloadParallel), cpuPool = dlPool(() => COMPRESS_WORKERS), chunkPool = dlPool(() => CHUNK_CONNECTIONS), extrasPool = dlPool(() => 2);
   class TooLargeError extends Error {
     constructor(bytes) { super(`This track is ${formatBytes(bytes)}, over the ${formatBytes(MAX_OFFLINE_TRACK_BYTES)} per-song limit.`); this.tooLarge = true; this.permanent = true; }
   }
@@ -2005,7 +2074,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   }
   // Downloads one stream as parallel pieces and returns the finished Blob. The headers of the first answer say how big the
   // song is, so the other pieces start straight away instead of waiting for the first megabyte to finish arriving.
-  async function downloadChunked(streamUrl, { tracker = null, signal = null, beforeBody = null } = {}) {
+  async function downloadChunked(streamUrl, { tracker = null, signal = null, beforeBody = null, urgent = false } = {}) {
     let received = 0, total = 0, failure = null, launched = false, firstLength = 0, launch = Promise.resolve(), downloading = false;
     const stop = new AbortController();
     const fail = error => { if (!failure) failure = error; stop.abort(); }; // the first real error wins; the aborts it causes are ignored
@@ -2023,7 +2092,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
       const worker = async () => {
         while (cursor < ranges.length && !stop.signal.aborted) {
           const index = cursor++, [from, to] = ranges[index];
-          const piece = await chunkPool.run(() => fetchRangeRetry(streamUrl, from, to, { signal: stop.signal, onBytes }));
+          const piece = await chunkPool.run(() => fetchRangeRetry(streamUrl, from, to, { signal: stop.signal, onBytes }), urgent);
           if (piece.bytes !== to - from + 1) throw new Error('A piece of the song arrived incomplete');
           pieces[index] = piece;
         }
@@ -2047,7 +2116,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     };
     try {
       let first = null;
-      try { first = await chunkPool.run(() => fetchRangeRetry(streamUrl, 0, CHUNK_BYTES - 1, { signal: stop.signal, onBytes, onHeaders })); }
+      try { first = await chunkPool.run(() => fetchRangeRetry(streamUrl, 0, CHUNK_BYTES - 1, { signal: stop.signal, onBytes, onHeaders }), urgent); }
       catch (error) { fail(error); }
       await launch; // the other pieces (their errors were handed to fail())
       if (failure) throw failure;
@@ -2068,7 +2137,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     return { url: stream.url, captions: data.captions || [] };
   }
   // Resolve + download with up to DOWNLOAD_ATTEMPTS tries (a fresh link and a healthy server each time).
-  async function downloadSong(song, { tracker, signal }) {
+  async function downloadSong(song, { tracker, signal, temporary = false }) {
     let lastError;
     for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
       if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
@@ -2076,9 +2145,9 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
         tracker?.phase(attempt === 1 ? 'Finding the stream…' : `Trying again (${attempt} of ${DOWNLOAD_ATTEMPTS})…`, .01);
         const resolved = await resolveAudioStream(song.videoId, signal);
         const blob = await downloadChunked(resolved.url, {
-          tracker, signal,
+          tracker, signal, urgent: temporary,
           beforeBody: async total => { // a nearly-full store should not download a whole song just to say no
-            if (!(state.compressDownloads && audioCompressionSupported()) && (await offlineUsage().catch(() => 0)) + total > OFFLINE_MAX_BYTES) throw new StorageFullError();
+            if (!temporary && !(state.compressDownloads && audioCompressionSupported()) && (await offlineUsage().catch(() => 0)) + total > OFFLINE_MAX_BYTES) throw new StorageFullError();
           },
         });
         return { blob, captions: resolved.captions };
@@ -2091,9 +2160,13 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     }
     throw lastError;
   }
-  // Compress (own queue, one at a time) and save a downloaded song.
-  async function storeDownload(song, blob, { tracker = null, temporary = false } = {}) {
-    const compressing = !temporary && state.compressDownloads && audioCompressionSupported();
+  // New downloads pause while compression is far behind, so finished songs never pile up in memory waiting for it.
+  async function compressionRoom(signal) {
+    while (state.compressDownloads && audioCompressionSupported() && cpuPool.waiting >= COMPRESS_WORKERS && !signal?.aborted) await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  // Compress (own queue) and save a downloaded song.
+  async function storeDownload(song, blob, { tracker = null } = {}) {
+    const compressing = state.compressDownloads && audioCompressionSupported();
     const originalBytes = blob.size; let compressed = false;
     if (compressing) {
       tracker?.phase('Waiting to compress…', .8);
@@ -2101,21 +2174,99 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
       if (smaller) { blob = smaller; compressed = true; }
     }
     tracker?.phase('Saving…', .97);
-    await putOfflineBlob(offlineKey('audio', song.videoId), blob, { type: 'audio', videoId: song.videoId, temporary });
-    state.offlineTracks[song.videoId] = { ...song, temporary, cachedAt: Date.now(), bytes: blob.size, ...(compressed ? { codec: 'opus', kbps: state.compressKbps, originalBytes } : {}) };
+    await putOfflineBlob(offlineKey('audio', song.videoId), blob, { type: 'audio', videoId: song.videoId, temporary: false });
+    state.offlineTracks[song.videoId] = { ...song, temporary: false, cachedAt: Date.now(), bytes: blob.size, ...(compressed ? { codec: 'opus', kbps: state.compressKbps, originalBytes } : {}) };
     save('ludus_music_offline_tracks', state.offlineTracks);
-    if (temporary) state.temporaryCacheId = song.videoId;
-    else { syncDownloadedPlaylist(song); noteTaste(song, 'download'); }
+    syncDownloadedPlaylist(song); noteTaste(song, 'download');
     updateOfflineStatus();
     return { originalBytes, bytes: blob.size, compressed };
   }
-  // Streams already resolved elsewhere (download-while-listening cache): download + store, same engine.
-  async function cacheTrack(song, streamUrl, temporary = false, tracker = null) {
-    if (!song?.videoId || !streamUrl || !('indexedDB' in window)) throw new Error('IndexedDB offline storage is unavailable in this browser.');
-    if (await storageIsFull()) throw new StorageFullError();
-    tracker?.phase('Connecting to the stream…', .04);
-    const blob = await downloadChunked(streamUrl, { tracker });
-    return storeDownload(song, blob, { tracker, temporary });
+  // ── Download mode ──────────────────────────────────────────────────────────────────────────────
+  // The song starts as a stream. Meanwhile it is downloaded; as soon as the copy is complete the player drops the stream
+  // and finishes the song from the copy. Then the next song is downloaded in the background so the change is seamless.
+  // These copies are temporary: each is deleted when its song ends or is no longer the current or next one.
+  const tempKey = id => offlineKey('temp', id);
+  const stopped = () => Object.assign(new Error('Stopped'), { name: 'AbortError' });
+  function fetchTemp(song, streamUrl = '') {
+    const id = song.videoId; const existing = temps.get(id); if (existing) return existing.promise;
+    const job = { controller: new AbortController(), blob: null, promise: null }; temps.set(id, job);
+    const { signal } = job.controller;
+    job.promise = (async () => {
+      let blob = null;
+      if (streamUrl) blob = await downloadChunked(streamUrl, { signal, urgent: true }).catch(error => { if (signal.aborted || error?.tooLarge) throw error; return null; });
+      if (!blob) { // no link yet, or the playing link failed: get a fresh one
+        const fetched = await downloadSong(song, { tracker: null, signal, temporary: true });
+        blob = fetched.blob; if (fetched.captions?.length) state.captionsCache[id] = fetched.captions;
+      }
+      if (temps.get(id) !== job) throw stopped();
+      job.blob = blob;
+      await putOfflineBlob(tempKey(id), blob, { type: 'temp', videoId: id }).catch(() => {}); // browser storage full: the copy stays in memory
+      if (temps.get(id) !== job) { deleteOfflineBlob(tempKey(id)).catch(() => {}); throw stopped(); }
+      updateOfflineStatus();
+      return blob;
+    })();
+    job.promise.catch(() => { if (temps.get(id) === job) temps.delete(id); });
+    return job.promise;
+  }
+  function dropTemp(id) {
+    const job = temps.get(id); if (!job) return;
+    temps.delete(id); job.controller.abort(); job.blob = null;
+    deleteOfflineBlob(tempKey(id)).then(updateOfflineStatus, () => {});
+  }
+  function pruneTemps(keep = []) { [...temps.keys()].filter(id => !keep.includes(id)).forEach(dropTemp); }
+  // Copies left behind by a closed tab (including the old kind of temporary download) are removed on start.
+  async function purgeLeftoverTemps() {
+    const old = Object.keys(state.offlineTracks).filter(id => state.offlineTracks[id]?.temporary);
+    for (const id of old) { await deleteOfflineBlob(offlineKey('audio', id)).catch(() => {}); delete state.offlineTracks[id]; }
+    if (old.length) save('ludus_music_offline_tracks', state.offlineTracks);
+    const db = await openOfflineDb();
+    const keys = await new Promise((resolve, reject) => { const request = db.transaction(OFFLINE_STORE).objectStore(OFFLINE_STORE).getAllKeys(); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    for (const key of keys) if (String(key).startsWith('temp:') && !temps.has(String(key).slice(5))) await deleteOfflineBlob(key).catch(() => {});
+    updateOfflineStatus();
+  }
+  // Swap the playing element from the network stream to the finished copy, at the same position.
+  async function switchToLocal(blob, request) {
+    if (request !== state.playbackRequest || audio.ended || !audio.getAttribute('src')) return false;
+    if (Number.isFinite(audio.duration) && audio.duration - audio.currentTime < 2) return false; // about to end anyway
+    const stream = audio.src, url = URL.createObjectURL(blob);
+    const position = audio.currentTime, wasPlaying = !audio.paused;
+    const load = async source => {
+      audio.src = source;
+      if (position > 0) audio.currentTime = position; // applied as soon as the new source knows its length
+      await waitForPlayable(audio, 8000);
+      if (request === state.playbackRequest && wasPlaying) await audio.play();
+    };
+    state.swapping = true;
+    try {
+      await load(url);
+      if (request !== state.playbackRequest) { URL.revokeObjectURL(url); return false; }
+      if (state.streamObjectUrl) URL.revokeObjectURL(state.streamObjectUrl);
+      state.streamObjectUrl = url;
+      return true;
+    } catch (error) {
+      console.warn('[Ludus Music] Could not switch to the downloaded copy:', error);
+      URL.revokeObjectURL(url);
+      if (request === state.playbackRequest) await load(stream).catch(() => {}); // carry on streaming
+      return false;
+    } finally { state.swapping = false; if (request === state.playbackRequest) { setPlayIcon(!audio.paused); postMusicState(); } }
+  }
+  async function keepSongLocal(song, request, streamUrl, alreadyLocal) {
+    if (!alreadyLocal) {
+      try {
+        const blob = await fetchTemp(song, streamUrl);
+        if (request !== state.playbackRequest || !(await switchToLocal(blob, request))) return;
+      } catch (error) { if (error?.name !== 'AbortError') console.warn('[Ludus Music] Temporary download failed, still streaming:', error); return; }
+    }
+    if (request !== state.playbackRequest) return;
+    state.localRequest = request; prepareNextTrack();
+  }
+  function prepareNextTrack() {
+    const index = peekNextIndex(); const song = index == null ? null : state.queue[index];
+    const current = state.queue[state.index]?.videoId, wanted = song?.videoId;
+    pruneTemps([current, wanted]); // the queue may have been reordered since the last one was prepared
+    if (!wanted || wanted === current || isSavedOffline(wanted) || temps.has(wanted)) return;
+    if (state.prepareFailed?.id === wanted && Date.now() - state.prepareFailed.at < 30000) return;
+    fetchTemp(song).catch(error => { if (error?.name !== 'AbortError') state.prepareFailed = { id: wanted, at: Date.now() }; });
   }
   // After the audio is safely saved: lyrics, optional music video and the folder copy run in the background, so they
   // can never hold up the next download.
@@ -2137,8 +2288,11 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     try {
       // The slot is held only for resolve + download; waiting songs sit here with no tray row.
       const fetched = await netPool.run(async () => {
+        await compressionRoom(signal);
         if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
         tracker = downloadTray.track(song, { button, job, retry: () => saveSongOffline(song, button, { quiet, signal: null }) });
+        const temporary = temps.get(song.videoId)?.blob; // download mode already has this song: no need to fetch it twice
+        if (temporary) return { blob: temporary, captions: state.captionsCache[song.videoId] || [] };
         return downloadSong(song, { tracker, signal });
       });
       info = await storeDownload(song, fetched.blob, { tracker });
@@ -2243,12 +2397,11 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     if (!id) return; if (isSavedOffline(id)) unmirrorFromFolder(id); await Promise.all([deleteOfflineBlob(offlineKey('audio', id)), deleteOfflineBlob(offlineKey('video', id))].map(task => task.catch(() => {})));
     delete state.offlineTracks[id]; delete state.offlineLyrics[id];
     const downloads = state.playlists.find(item => item.id === DOWNLOADS_PLAYLIST_ID); if (downloads) downloads.songs = downloads.songs.filter(song => song.videoId !== id);
-    save('ludus_music_playlists', state.playlists); save('ludus_music_offline_tracks', state.offlineTracks); save('ludus_music_offline_lyrics', state.offlineLyrics); if (state.temporaryCacheId === id) state.temporaryCacheId = null; renderPlaylists(); refreshDownloadButtons(id); updateOfflineStatus();
+    save('ludus_music_playlists', state.playlists); save('ludus_music_offline_tracks', state.offlineTracks); save('ludus_music_offline_lyrics', state.offlineLyrics); renderPlaylists(); refreshDownloadButtons(id); updateOfflineStatus();
   }
-  async function clearTemporaryCache() { if (state.temporaryCacheId) await removeCachedTrack(state.temporaryCacheId); }
-  async function clearOfflineCache() { await clearOfflineBlobs(); state.offlineTracks = {}; state.offlineLyrics = {}; state.temporaryCacheId = null; const downloads = state.playlists.find(item => item.id === DOWNLOADS_PLAYLIST_ID); if (downloads) downloads.songs = []; save('ludus_music_playlists', state.playlists); save('ludus_music_offline_tracks', state.offlineTracks); save('ludus_music_offline_lyrics', state.offlineLyrics); updateOfflineStatus(); refreshDownloadButtons(); renderPlaylists(); toast(state.folderHandle ? 'Offline downloads cleared. Your backup folder was left alone.' : 'Offline downloads cleared.'); }
+  async function clearOfflineCache() { pruneTemps(); await clearOfflineBlobs(); state.offlineTracks = {}; state.offlineLyrics = {}; const downloads = state.playlists.find(item => item.id === DOWNLOADS_PLAYLIST_ID); if (downloads) downloads.songs = []; save('ludus_music_playlists', state.playlists); save('ludus_music_offline_tracks', state.offlineTracks); save('ludus_music_offline_lyrics', state.offlineLyrics); updateOfflineStatus(); refreshDownloadButtons(); renderPlaylists(); toast(state.folderHandle ? 'Offline downloads cleared. Your backup folder was left alone.' : 'Offline downloads cleared.'); }
   async function updateOfflineStatus() {
-    const items = Object.values(state.offlineTracks); const saved = items.filter(item => !item.temporary).length; const temp = items.filter(item => item.temporary).length;
+    const items = Object.values(state.offlineTracks); const saved = items.filter(item => !item.temporary).length; const temp = [...temps.values()].filter(job => job.blob).length;
     const used = await offlineUsage().catch(() => 0);
     const status = $('#offline-cache-status');
     const folderBytes = items.filter(item => item.inFolder).reduce((total, item) => total + Number(item.bytes || 0), 0);
@@ -2618,7 +2771,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     if (id === state.activeQueueId) return;
     saveActiveQueue(); const nextQueue = state.queues.find(queue => queue.id === id); if (!nextQueue) return;
     stopCurrentStream(); state.activeQueueId = nextQueue.id; state.queue = nextQueue.queue.slice(); state.index = Number(nextQueue.index); if (!(state.index >= -1 && state.index < state.queue.length)) state.index = state.queue.length ? 0 : -1; state.queueMode = nextQueue.queueMode === 'radio' ? 'radio' : 'collection'; restoreSimilar(nextQueue); setInfiniteRadio(Boolean(nextQueue.radio)); state.radioRequest++;
-    const song = state.queue[state.index]; if (song) { state.pendingResumeVideoId = song.videoId; state.pendingResumeTime = Number(nextQueue.position) || 0; await playCurrent({ autoplay: Boolean(nextQueue.wasPlaying) }); } else { $('#now-title').textContent = 'Choose a song'; $('#now-artist').textContent = nextQueue.name; setPlayIcon(false); renderQueue(); } toast(`Switched to “${nextQueue.name}”.`);
+    const song = state.queue[state.index]; if (song) { state.pendingResumeVideoId = song.videoId; state.pendingResumeTime = Number(nextQueue.position) || 0; await playCurrent({ autoplay: Boolean(nextQueue.wasPlaying) }); } else { pruneTemps(); $('#now-title').textContent = 'Choose a song'; $('#now-artist').textContent = nextQueue.name; setPlayIcon(false); renderQueue(); } toast(`Switched to “${nextQueue.name}”.`);
   }
   // Plays a list (playlist, album, artist page). The queue always holds the WHOLE list: it starts at the song that was
   // clicked and wraps round to the top, so clicking the last song still queues the rest of the playlist.
@@ -2982,7 +3135,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     const song = state.queue[state.index]; if (!song) return;
     const request = ++state.playbackRequest; state.playCounted = null;
     closeMusicVideo({ resume: false });
-    await clearTemporaryCache();
+    pruneTemps([song.videoId, state.queue[peekNextIndex() ?? -1]?.videoId]);
     stopCurrentStream();
     updateNowPlayingUI(song);
     updateMediaSession(song);
@@ -2992,7 +3145,10 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
       setPlayLoading(true);
       const savedOffline = await cachedTrackUrl(song);
       const preloaded = state.preload.videoId === song.videoId && state.preload.streamUrl && Date.now() - state.preload.ts < 300000 ? state.preload.streamUrl : null;
-      let streamUrl = savedOffline || preloaded;
+      // Download mode: the copy prepared while the previous song played starts at once, with no server round trip.
+      const prepared = !savedOffline && temps.get(song.videoId)?.blob;
+      if (prepared) state.streamObjectUrl = URL.createObjectURL(prepared);
+      let streamUrl = savedOffline || (prepared ? state.streamObjectUrl : preloaded);
       if (!streamUrl) {
         state.streamController = new AbortController();
         try {
@@ -3023,7 +3179,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
       }
       if (autoplay) await audio.play(); else { audio.load(); setPlayIcon(false); }
       if (request !== state.playbackRequest) return;
-      if (state.downloadMode && !savedOffline && !String(streamUrl).startsWith('blob:') && !isZrokUrl(streamUrl)) cacheTrack(song, streamUrl, true).catch(error => { if (!error?.storageFull) toast('Temporary cache could not be saved.'); });
+      if (state.downloadMode) keepSongLocal(song, request, streamUrl, Boolean(savedOffline) || String(streamUrl).startsWith('blob:'));
       state.sessionPlayed.add(song.videoId); { const earlier = state.history.find(item => item.videoId === song.videoId); state.history = [{ ...song, playedAt: Date.now(), plays: (earlier ? (earlier.plays || 1) : 0) + 1 }, ...state.history.filter(item => item.videoId !== song.videoId)].slice(0, 200); } save('ludus_music_history', state.history); setPlayIcon(autoplay); renderQueue();
     } catch (error) {
       if (error.name === 'AbortError' || request !== state.playbackRequest) return;
@@ -3203,7 +3359,9 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   // JSON response, not the audio itself, so a manual skip elsewhere just leaves the guess unused rather
   // than wasting bandwidth on audio that never gets played.
   function maybePreloadNext() {
-    if (!Number.isFinite(audio.duration) || audio.duration - audio.currentTime > 20) return;
+    const ending = Number.isFinite(audio.duration) && audio.duration - audio.currentTime <= 20;
+    if (state.downloadMode) { if (ending || state.localRequest === state.playbackRequest) prepareNextTrack(); return; }
+    if (!ending) return;
     const nextIndex = peekNextIndex(); if (nextIndex == null) return;
     const song = state.queue[nextIndex]; if (!song || state.preload.videoId === song.videoId) return;
     state.preload = { videoId: song.videoId, streamUrl: null, ts: Date.now() };
@@ -3614,8 +3772,9 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     const index = lines.findIndex((line, i) => t >= line.start && (i === lines.length - 1 || t < lines[i + 1].start));
     if (index === state.lyrics.index) return; state.lyrics.index = index;
     document.querySelectorAll('.lyrics-line').forEach(el => el.classList.toggle('active', Number(el.dataset.index) === index));
-    // Scroll only the lyric pane. scrollIntoView() can also scroll Google Sites' outer embed
-    // document, which leaves a growing blank area beneath the player as each line changes.
+    // Scoped per container (not a single document-wide query) because both the side panel and the
+    // fullscreen column render their own copy of the lines — a single querySelector always grabs
+    // whichever copy comes first in the page, so the fullscreen one never actually got scrolled.
     document.querySelectorAll('#lyrics-body .lyrics-line.active, #np-lyrics-body .lyrics-line.active').forEach(el => {
       const pane = el.closest('.side-panel') || el.closest('.np-lyrics-body');
       if (!pane) return;
@@ -4034,7 +4193,6 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
     const song = state.queue[state.index]; if (!song) { toast('Choose a song before saving it offline.'); return; }
     if (isSavedOffline(song.videoId)) { await removeDownloadWithConfirm(song); return; }
     await saveSongOffline(song, $('#cache-current'));
-    if (state.temporaryCacheId === song.videoId && state.offlineTracks[song.videoId] && !state.offlineTracks[song.videoId].temporary) state.temporaryCacheId = null;
   }
   async function findOfficialMusicVideo(song) {
     const expectedTitle = trackKey(song), expectedArtist = normal(song.artist);
@@ -4059,11 +4217,17 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   setShuffle(state.shuffle); setRepeat(state.repeat);
   let lastPersist = 0;
   audio.onplay = () => { setPlayIcon(true); postMusicState(); updateMediaSessionPlayback(); markNowPlaying(); };
-  audio.onpause = () => { setPlayIcon(false); postMusicState(); updateMediaSessionPlayback(); persistPlayback(); markNowPlaying(); };
-  audio.onended = async () => { await clearTemporaryCache(); next(1, { manual: false }); };
+  audio.onpause = () => { if (state.swapping) return; setPlayIcon(false); postMusicState(); updateMediaSessionPlayback(); persistPlayback(); markNowPlaying(); };
+  audio.onended = () => {
+    // The finished song's temporary copy is deleted now, unless that same song is about to play again.
+    const ended = state.queue[state.index]?.videoId;
+    if (state.repeat !== 'one' && state.queue[peekNextIndex() ?? -1]?.videoId !== ended) dropTemp(ended);
+    next(1, { manual: false });
+  };
   let lastMusicPost = 0;
   audio.addEventListener('play', startAmLyricsClock);
   audio.ontimeupdate = () => {
+    if (state.swapping) return; // moving from the stream to the downloaded copy
     // While Music is not on screen (another app is open) skip the DOM work; the playback logic below still runs.
     const hidden = LudusCore.isHidden();
     if (!hidden) {
@@ -4093,6 +4257,11 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   const customResolverInput = $('#custom-resolver-input');
   if (customResolverInput) { customResolverInput.type = 'text'; customResolverInput.placeholder = 'https://one.example.com, https://two.example.com'; }
   $('#resolver-settings').onclick = () => { $('#custom-resolver-input').value = storedResolvers(CUSTOM_RESOLVER_KEY).join(', '); $('#custom-resolver-note').textContent = `Your first address is Server ${RESOLVER_URLS.length + 1}. Use commas to add more fallback servers; the fastest healthy one is selected.`; const dev = isDeveloper(); $('#dev-resolver-block').hidden = !dev; $('#dev-resolver-block').style.display = dev ? 'grid' : 'none'; if (dev) $('#dev-resolver-value').textContent = RESOLVER_URLS.join(', '); $('#lyrics-provider-default').value = lyricsDefaultProvider; $('#download-parallel').value = String(downloadParallel()); $('#download-mode').checked = state.downloadMode; $('#download-videos').checked = state.downloadVideos; $('#download-lyrics').checked = state.downloadLyrics; $('#confirm-delete-download').checked = state.confirmDownloadDelete; $('#compress-downloads').checked = state.compressDownloads && audioCompressionSupported(); $('#compress-quality').value = String(state.compressKbps); const canCompress = audioCompressionSupported(); $('#compress-downloads').disabled = !canCompress; $('#compress-quality').disabled = !canCompress; $('#compress-existing').disabled = !canCompress; $('#compress-note').textContent = canCompress ? 'Re-encodes each song to Opus so it takes roughly 3–6× less space (more songs fit in your 1 GB). It is lossy, so quality drops a little. Off by default.' : "This browser can't encode Opus (it needs WebCodecs), so compression isn't available here. Try a recent Chrome, Edge or Firefox."; renderFolderStatus(); updateOfflineStatus(); $('#resolver-dialog').showModal(); };
+  function applyDownloadMode() {
+    if (!state.downloadMode) { state.localRequest = null; pruneTemps(); return; }
+    const song = state.queue[state.index], source = audio.getAttribute('src');
+    if (song && source) keepSongLocal(song, state.playbackRequest, audio.src, source.startsWith('blob:'));
+  }
   $('#save-resolver').onclick = event => {
     const customRaw = $('#custom-resolver-input').value.trim(); const custom = resolverList(customRaw);
     const entered = customRaw ? customRaw.split(/[\n,]/).map(value => value.trim()).filter(Boolean) : [];
@@ -4105,7 +4274,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
       lyricsDefaultProvider = newLyricsDefault; save('ludus_music_lyrics_provider', lyricsDefaultProvider);
       state.lyrics = { videoId: null, lines: [], index: -1, source: '', retryAt: 0 }; if (lyricsPanelOpen()) loadLyricsForCurrent(true); else syncLyricsProviderSelects();
     }
-    state.downloadMode = $('#download-mode').checked; state.downloadVideos = $('#download-videos').checked; state.downloadLyrics = $('#download-lyrics').checked; state.compressDownloads = $('#compress-downloads').checked; state.compressKbps = Number($('#compress-quality').value) || 32; localStorage.setItem('ludus_music_compress_downloads', JSON.stringify(state.compressDownloads)); localStorage.setItem('ludus_music_compress_kbps', JSON.stringify(state.compressKbps)); localStorage.setItem('ludus_music_download_mode', JSON.stringify(state.downloadMode)); localStorage.setItem('ludus_music_download_videos', JSON.stringify(state.downloadVideos)); localStorage.setItem('ludus_music_download_lyrics', JSON.stringify(state.downloadLyrics)); state.confirmDownloadDelete = $('#confirm-delete-download').checked; save('ludus_music_confirm_download_delete', state.confirmDownloadDelete); state.captionsCache = {}; state.resolverFallbackOffered = false; updateOfflineStatus(); checkResolver(); };
+    state.downloadMode = $('#download-mode').checked; state.downloadVideos = $('#download-videos').checked; state.downloadLyrics = $('#download-lyrics').checked; state.compressDownloads = $('#compress-downloads').checked; state.compressKbps = Number($('#compress-quality').value) || 32; localStorage.setItem('ludus_music_compress_downloads', JSON.stringify(state.compressDownloads)); localStorage.setItem('ludus_music_compress_kbps', JSON.stringify(state.compressKbps)); localStorage.setItem('ludus_music_download_mode', JSON.stringify(state.downloadMode)); applyDownloadMode(); localStorage.setItem('ludus_music_download_videos', JSON.stringify(state.downloadVideos)); localStorage.setItem('ludus_music_download_lyrics', JSON.stringify(state.downloadLyrics)); state.confirmDownloadDelete = $('#confirm-delete-download').checked; save('ludus_music_confirm_download_delete', state.confirmDownloadDelete); state.captionsCache = {}; state.resolverFallbackOffered = false; updateOfflineStatus(); checkResolver(); };
   $('#clear-offline-cache').onclick = async () => { if (await confirmDialog('Every downloaded song and saved music video will be removed from this browser.', { title: 'Delete all downloads?', confirmLabel: 'Delete all' })) clearOfflineCache(); };
   { const list = $('#queue-items'); list.addEventListener('pointerdown', onQueuePointerDown); list.addEventListener('pointermove', onQueuePointerMove); list.addEventListener('pointerup', onQueuePointerUp); list.addEventListener('pointercancel', () => cancelQueueDrag()); }
   // Lyrics provider for the song that is playing (both the side panel and the fullscreen player have the dropdown).
@@ -4201,7 +4370,7 @@ dialog .confirm-check input[type="checkbox"]:checked::after { margin-left: 19px;
   const resolverIntro = document.querySelector('#resolver-dialog .offline-settings small');
   if (resolverIntro) resolverIntro.textContent = `Run the Ludus resolver (yt.js with yt-dlp) yourself and paste its https address. Built-in servers are Servers 1–${RESOLVER_URLS.length}; your first address is Server ${RESOLVER_URLS.length + 1}.`;
   $('#resolver-settings').addEventListener('click', () => { $('#custom-resolver-note').textContent = `Your first address is Server ${RESOLVER_URLS.length + 1}. Use commas to add more fallback servers; the fastest healthy one is selected.`; });
-  buildLyricProviderOptions(); initServerPicker(); loadLyricProviders(); initialiseQueues(); restoreDownloadedPlaylist(); syncLikedPlaylist(); downloadedPlaylist(); mergePlaylistSongsIntoLibrary(); renderPlaylists(); paintRadio(); try { navigator.storage?.persist?.(); } catch { /* best effort: asks the browser not to evict downloads */ } $('#rail-downloads').onclick = () => go({ type: 'playlist', id: DOWNLOADS_PLAYLIST_ID }); initMediaSessionHandlers(); restorePlayback(); updateOfflineStatus(); go({ type: 'home' }, false); offerSavedDownloadRestore().catch(() => {}); offerFolderRestoreFromCloud().catch(() => {});
+  buildLyricProviderOptions(); initServerPicker(); loadLyricProviders(); initialiseQueues(); restoreDownloadedPlaylist(); syncLikedPlaylist(); downloadedPlaylist(); mergePlaylistSongsIntoLibrary(); renderPlaylists(); paintRadio(); try { navigator.storage?.persist?.(); } catch { /* best effort: asks the browser not to evict downloads */ } $('#rail-downloads').onclick = () => go({ type: 'playlist', id: DOWNLOADS_PLAYLIST_ID }); initMediaSessionHandlers(); restorePlayback(); purgeLeftoverTemps().catch(() => {}); updateOfflineStatus(); go({ type: 'home' }, false); offerSavedDownloadRestore().catch(() => {}); offerFolderRestoreFromCloud().catch(() => {});
 })();
   </script>
 </body>

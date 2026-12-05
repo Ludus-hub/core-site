@@ -361,7 +361,6 @@
   const proxyMonitor = makeMonitor({
     type: 'proxy', event: 'ludus:proxy-servers', statuses: (shared.proxyStatuses = shared.proxyStatuses || new Map()),
     words: { finding: 'Finding fastest proxy…', offline: 'Proxy unavailable', choose: 'Choose proxy server', recheck: 'Re-check proxy servers' },
-    describe: url => { try { return new URL(url).hostname; } catch { return ''; } },
     list: proxyUrls, label: proxyLabel, normalize: url => (proxyDir() ? proxyDir().normalize(url) : ''), has: url => proxyUrls().includes(url),
     active: proxyActive, remember() {},
     probe: async (url, { force, maxAge }) => {
@@ -393,7 +392,10 @@
         last = snap;
         const live = healthy(snap);
         const pending = snap.servers.some(server => server.state === 'checking' || server.state === 'unknown');
-        if (live && !graceTimer) graceTimer = setTimeout(() => finish(snap), pending ? grace : 0);
+        // The chosen/default server gets until maxWait to answer: a quicker other server must not take its place.
+        const wanted = snap.servers.find(server => server.url === snap.active);
+        if (wanted && (wanted.state === 'checking' || wanted.state === 'unknown')) return;
+        if (live && !graceTimer) graceTimer = setTimeout(() => finish(), pending && wanted?.state !== 'up' ? grace : 0);
         else if (!pending && (!live || snap.phase === 'offline')) finish(snap);
       });
     });

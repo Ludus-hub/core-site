@@ -109,13 +109,10 @@ button:not(.dock-btn):not(.viewer-btn-spot):hover, .btn:not(.dock-btn):hover {
 
 /* === Viewer === */
 .viewer {
-    display: none; flex-direction: column;
-    background: #000; overflow: hidden;
-    position: fixed; top: 0; left: 0; margin: 0;
-    width: 100vw; height: 100vh;
-    border: none; border-radius: 0; z-index: 800;
-    box-shadow: none;
-    zoom: 1.25; /* counteracts root zoom: 0.8 (0.8 x 1.25 = 1.0) so it renders true full-screen */
+    display: none; flex-direction: column; margin-top: 20px;
+    background: #000; border-radius: var(--radius-lg); overflow: hidden;
+    height: 80vh; border: 1px solid var(--glass-border); position: relative; z-index: 500;
+    box-shadow: 0 50px 100px rgba(0,0,0,0.8);
 }
 .viewer iframe { border: 0; flex: 1; width: 100%; height: 100%; }
 
@@ -1082,13 +1079,10 @@ button:not(.dock-btn):not(.viewer-btn-spot):hover, .btn:not(.dock-btn):hover {
 
 /* === Viewer === */
 .viewer {
-    display: none; flex-direction: column;
-    background: #000; overflow: hidden;
-    position: fixed; top: 0; left: 0; margin: 0;
-    width: 100vw; height: 100vh;
-    border: none; border-radius: 0; z-index: 800;
-    box-shadow: none;
-    zoom: 1.25; /* counteracts root zoom: 0.8 (0.8 x 1.25 = 1.0) so it renders true full-screen */
+    display: none; flex-direction: column; margin-top: 20px;
+    background: #000; border-radius: var(--radius-lg); overflow: hidden;
+    height: 80vh; border: 1px solid var(--glass-border); position: relative; z-index: 500;
+    box-shadow: 0 50px 100px rgba(0,0,0,0.8);
 }
 .viewer iframe { border: 0; flex: 1; width: 100%; height: 100%; }
 
@@ -1163,9 +1157,9 @@ body { margin: 0; color: var(--text-primary); background-color: #000; background
 ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.4); }
 
 .tour-highlight { position: absolute; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.75); border: 2px solid var(--accent-color); border-radius: var(--radius-md); transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; z-index: 100000; }
-.secret-fullscreen-app { display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; background: #000; zoom: 1.25; }
+.secret-fullscreen-app { display: none; position: fixed; top: 0; left: 0; width: 125vw; height: 125vh; z-index: 9999; background: #000; }
 .secret-iframe { width: 100% !important; height: 100% !important; border: none !important; margin: 0 !important; padding: 0 !important; }
-.fullscreen-app { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 800; background: #000; display: none; zoom: 1.25; }
+.fullscreen-app { position: fixed; top: 0; left: 0; width: 125vw; height: 125vh; z-index: 800; background: #000; display: none; }
 .fullscreen-app.active-section { display: block; }
 .fullscreen-app .app-frame { width: 100%; height: 100%; border: none; border-radius: 0; display: block; }
 .bottom-dock { z-index: 1000 !important; }
@@ -1280,7 +1274,7 @@ body { margin: 0; color: var(--text-primary); background-color: #000; background
 
 .hidden { display: none !important; }
 
-/* Keep the Google build's movable mixer in step with the current main-site controls. */
+/* System mixer: the same frosted, compact language as the movable dock. */
 #mixer-dock {
     background: rgba(19, 24, 31, .82) !important;
     border: 1px solid rgba(255,255,255,.14) !important;
@@ -1290,16 +1284,23 @@ body { margin: 0; color: var(--text-primary); background-color: #000; background
     box-shadow: 0 18px 48px rgba(0,0,0,.46), inset 0 1px 0 rgba(255,255,255,.07) !important;
 }
 #mixer-dock > div:last-of-type { padding: 16px !important; }
+#mixer-header.mixer-drag-bar {
+    min-height: 48px;
+    padding: 8px 11px !important;
+    background: linear-gradient(135deg, rgba(255,255,255,.12), rgba(255,255,255,.025)) !important;
+    border-bottom-color: rgba(255,255,255,.1) !important;
+    touch-action: none;
+    user-select: none;
+}
+.mixer-drag-grip { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; color: rgba(255,255,255,.48); background: rgba(255,255,255,.055); }
+.mixer-drag-bar:hover .mixer-drag-grip, #mixer-dock.is-dragging .mixer-drag-grip { color: var(--accent-color, #00c9ff); background: rgba(0,201,255,.13); }
+.mixer-window-actions { display: flex; align-items: center; gap: 5px; }
+.mixer-corner-btn { display: grid; place-items: center; width: 30px; height: 30px; margin: 0 !important; padding: 0 !important; border: 1px solid rgba(255,255,255,.1) !important; border-radius: 9px !important; background: rgba(255,255,255,.055) !important; color: rgba(255,255,255,.65) !important; font-size: 15px !important; line-height: 1 !important; }
+.mixer-corner-btn svg { width: 16px; height: 16px; }
+.mixer-corner-btn:hover { border-color: rgba(0,201,255,.5) !important; background: rgba(0,201,255,.14) !important; color: #fff !important; transform: none !important; box-shadow: none !important; }
+#mixer-dock .v-row { padding: 9px 10px; border: 1px solid rgba(255,255,255,.06); border-radius: 10px; background: rgba(0,0,0,.16); }
 #mixer-dock .m-btn { border-radius: 10px; background: rgba(255,255,255,.07); }
 #mixer-dock .m-btn:hover { background: rgba(0,201,255,.16); }
-button.m-btn.play-main { padding: 0; flex: none; }
-#mixer-dock button.m-btn { width: 38px; height: 38px; min-width: 38px; min-height: 38px; padding: 0 !important; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.1); color: #fff; }
-#mixer-dock button.m-btn:hover { color: var(--accent-color, #00c9ff); border-color: rgba(0,201,255,.4); transform: none !important; box-shadow: none !important; }
-button.m-btn.m-seek:not(.dock-btn):not(.viewer-btn-spot) { color: var(--accent-color, #00c9ff); font-size: 10.5px; font-weight: 800; letter-spacing: 0; line-height: 1; }
-#mixer-dock button.m-btn.play-main { width: 46px; height: 46px; min-width: 46px; min-height: 46px; border: 0; background: var(--accent-color, #00c9ff) !important; }
-#mixer-dock button.m-btn.play-main svg { fill: #00171d !important; }
-#mixer-dock button.m-btn svg { display: block; width: 18px; height: 18px; pointer-events: none; }
-#mixer-dock button.m-btn:not(.play-main) svg { fill: currentColor; stroke: currentColor; }
 @media (max-width: 540px) { #mixer-dock { width: min(340px, calc(100vw - 24px)) !important; } }
 /* Container for the entire control area */
 .control-panel {
@@ -1659,5 +1660,68 @@ button.m-btn.m-seek:not(.dock-btn):not(.viewer-btn-spot) { color: var(--accent-c
     input:checked + .slider { background-color: var(--accent-color, #00C9FF); }
     input:checked + .slider:before { transform: translateX(22px); }
 
-/* Movie playing with dock movement off: keep the dock behind the player. */
+/* === MINI MUSIC QUEUE + SEARCH (mixer) ===
+   Selectors are prefixed with .mm-host so they outrank the global `button:not(.dock-btn)` glass-pill rule. */
+.mm-host { width: 100%; }
+.mm-host .mm-root { display: flex; flex-direction: column; gap: 8px; }
+.mm-host .mm-tabs { display: flex; gap: 6px; }
+.mm-host .mm-root button.mm-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; min-height: 28px; padding: 0 10px; border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; background: rgba(255,255,255,0.04); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; color: rgba(255,255,255,0.6); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .02em; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.mm-host .mm-root button.mm-tab:hover { color: #fff; background: rgba(255,255,255,0.08); transform: none; box-shadow: none; }
+.mm-host .mm-root button.mm-tab.active { color: #00C9FF; border-color: rgba(0,201,255,0.4); background: rgba(0,201,255,0.12); }
+.mm-host .mm-count { min-width: 18px; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,0.1); color: #fff; font-size: 10px; font-weight: 800; text-align: center; }
+.mm-host .mm-tab.active .mm-count { background: rgba(0,201,255,0.25); color: #00C9FF; }
+.mm-host .mm-panel { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; background: rgba(0,0,0,0.3); }
+.mm-host .mm-panel[hidden] { display: none; }
+.mm-host .mm-list { display: flex; flex-direction: column; gap: 2px; max-height: 168px; overflow-y: auto; overscroll-behavior: contain; }
+.mm-host .mm-list::-webkit-scrollbar { width: 6px; }
+.mm-host .mm-list::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+.mm-host .mm-empty { padding: 14px 8px; color: rgba(255,255,255,0.45); font-size: 11.5px; text-align: center; }
+.mm-host .mm-row { display: flex; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 8px; cursor: pointer; transition: background .12s; outline: none; }
+.mm-host .mm-row:hover, .mm-host .mm-row:focus-visible { background: rgba(255,255,255,0.08); }
+.mm-host .mm-thumb { display: grid; place-items: center; flex: none; width: 28px; height: 28px; overflow: hidden; border-radius: 6px; background: #1a1a1a; color: rgba(255,255,255,0.4); font-size: 12px; }
+.mm-host .mm-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.mm-host .mm-text { flex: 1; min-width: 0; }
+.mm-host .mm-text b, .mm-host .mm-text small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mm-host .mm-text b { color: #fff; font-size: 11.5px; font-weight: 700; }
+.mm-host .mm-text small { margin-top: 1px; color: rgba(255,255,255,0.5); font-size: 10.5px; }
+.mm-host .mm-root button.mm-mini { display: grid; place-items: center; flex: none; width: 24px; height: 24px; min-width: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,0.07); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; color: rgba(255,255,255,0.75); font: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; opacity: .8; transition: background .12s, color .12s, opacity .12s; }
+.mm-host .mm-root button.mm-mini:hover { background: rgba(0,201,255,0.2); color: #00C9FF; opacity: 1; transform: none; box-shadow: none; }
+.mm-host .mm-root button.mm-mini.done { color: #92fe9d; background: rgba(146,254,157,0.15); }
+.mm-host .mm-search input { width: 100%; height: 30px; padding: 0 12px; border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; background: rgba(0,0,0,0.4); color: #fff; font: inherit; font-size: 12px; outline: none; box-sizing: border-box; }
+.mm-host .mm-search input:focus { border-color: rgba(0,201,255,0.45); }
+.mm-host .mm-search input::placeholder { color: rgba(255,255,255,0.35); }
+.mm-host.mm-compact .mm-list { max-height: 132px; }
+.mm-host.mm-compact .mm-root button.mm-tab { height: 26px; min-height: 26px; font-size: 10.5px; }
+
+/* === Mixer play buttons ===
+   The global `button:not(.dock-btn)` rule adds 10px 20px padding, which squeezed the play/pause icon inside the
+   fixed-size (45px / 35px) circles down to a 2px sliver. Same specificity as that rule, later in the file, so it wins. */
+button.m-btn.play-main { padding: 0; flex: none; }
+#mixer-dock button.m-btn { width: 38px; height: 38px; min-width: 38px; min-height: 38px; padding: 0 !important; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.1); color: #fff; }
+#mixer-dock button.m-btn:hover { color: var(--accent-color, #00c9ff); border-color: rgba(0,201,255,.4); transform: none !important; box-shadow: none !important; }
+/* −10 / +10 on the YouTube and Movie mixer: same look as the Music app's seek buttons */
+button.m-btn.m-seek:not(.dock-btn):not(.viewer-btn-spot) { color: var(--accent-color, #00c9ff); font-size: 10.5px; font-weight: 800; letter-spacing: 0; line-height: 1; } /* must out-rank the generic button:not(...) rule above */
+#mixer-dock button.m-btn.play-main { width: 46px; height: 46px; min-width: 46px; min-height: 46px; border: 0; background: var(--accent-color, #00c9ff) !important; }
+#mixer-dock button.m-btn.play-main svg { fill: #00171d !important; }
+#mixer-dock button.m-btn svg { display: block; width: 18px; height: 18px; pointer-events: none; }
+#mixer-dock button.m-btn:not(.play-main) svg { fill: currentColor; stroke: currentColor; }
+/* Movie playing with the dock animation switched off: the dock is hidden behind the movie instead of moving */
 body.ludus-cinema-cover #dockContainer { visibility: hidden !important; pointer-events: none !important; }
+
+/* ---- Light mode (Settings > Viewing Controls > Connection): core only, no pictures ---- */
+html.ludus-light #loginGate, html.ludus-light #tourWelcomeModal { background-image: none !important; background-color: #0b0d12; }
+.card-noimg { width: 100%; height: 56px; border-radius: var(--radius-md); margin-bottom: 15px; background: linear-gradient(135deg, rgba(255,255,255,0.07), rgba(255,255,255,0.02)); border: 1px dashed rgba(255,255,255,0.12); box-sizing: border-box; }
+.light-img-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 14px; padding: 9px 14px; border-radius: 12px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); font-size: 13px; color: rgba(255,255,255,0.75); }
+.light-img-bar button { border: 0; border-radius: 999px; padding: 7px 14px; background: linear-gradient(135deg,#00c9ff,#92fe9d); color: #06121a; font-weight: 800; font-size: 12px; cursor: pointer; white-space: nowrap; }
+
+
+/* ---- Tab disguise presets: section titles, letter icons, delete button ---- */
+.preset-section-title { margin: 6px 0 0 2px; color: rgba(255,255,255,0.45); font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; }
+.preset-empty { padding: 18px 8px; color: rgba(255,255,255,0.45); font-size: 13px; text-align: center; }
+.preset-grid > * { flex-shrink: 0; }
+.preset-card:focus-visible { outline: 2px solid var(--accent-color, #00C9FF); outline-offset: 2px; }
+.preset-icon-letter { display: grid; place-items: center; color: rgba(255,255,255,0.7); font-size: 15px; font-weight: 700; }
+.preset-icon-slot { display: block; width: 32px; height: 32px; flex-shrink: 0; }
+.preset-icon-slot > .preset-icon { display: block; }
+.preset-card button.preset-act { display: grid; place-items: center; width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: rgba(255,255,255,0.06); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; color: rgba(255,255,255,0.7); font-size: 15px; line-height: 1; flex-shrink: 0; }
+.preset-card button.preset-act:hover { border-color: rgba(255,80,80,0.55); background: rgba(255,80,80,0.16); color: #fff; transform: none; box-shadow: none; }

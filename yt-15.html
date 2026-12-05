@@ -4,8 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ludus YouTube</title>
-  <script src="ludus-servers-2.js"></script>
-  <script src="ludus-core-3.js"></script>
+  <!-- Optional: if this file is deployed, fullscreen fills the tab instead. -->
+  <script src="ludus-fullscreen.js"></script>
+  <script src="ludus-servers-3.js"></script>
+  <script src="ludus-core-4.js"></script>
   <style>
 /* ─── Ludus YouTube · style.css ──────────────────────────────────────────
    Visual language ported from Ludus Stream (movie.html): near-black base,
@@ -1097,7 +1099,7 @@ button.status-control:hover { border-color: rgba(255,255,255,.18); color: var(--
 
 </style>
   <style>
-    /* ── Player loader — shown inside #ludus-player-wrap while the
+    /* ── Player loader — shown inside #ludus-player-wrap while the 
        iframe is connecting; removed on iframe load. ── */
     .yt-player-loader {
       position: absolute; inset: 0; z-index: 5;

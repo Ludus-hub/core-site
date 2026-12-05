@@ -17,8 +17,7 @@
 
   ];
   const builtInProxy = [
-    
-    
+    // The first entry is Server 1, the default every app uses until another is chosen in Settings.
     'wss://admin.proxy.hydrovolter.com/scramjet/wisp/',
     'wss://wisp.mercurywork.shop/',
   ];
@@ -49,7 +48,7 @@
     } catch { return ''; }
   };
   const parse = (value, normalize) => unique(String(value || '').split(/[\n,]/).map(normalize).filter(Boolean));
-  const entries = (prefix, urls) => urls.map((url, index) => Object.freeze({ id: `${prefix}-${index + 1}`, label: `${prefix === 'yt' ? 'Server' : 'Proxy'} ${index + 1}`, url }));
+  const entries = (prefix, urls) => urls.map((url, index) => Object.freeze({ id: `${prefix}-${index + 1}`, label: `Server ${index + 1}`, url }));
 
   function migrate() {
     if (!storage.get(YT_CUSTOM_KEY) && storage.get(LEGACY_YT_CUSTOM_KEY)) storage.set(YT_CUSTOM_KEY, storage.get(LEGACY_YT_CUSTOM_KEY));
@@ -142,13 +141,35 @@
   };
   const isDown = (health, url) => { const record = health[url]; return Boolean(record && !record.ok && Date.now() - record.at < DOWN_FOR_MS); };
   const status = () => { const health = readHealth(); return proxyBase.all().map(item => ({ ...item, available: !isDown(health, item.url), ms: health[item.url]?.ok ? health[item.url].ms : null, checked: Boolean(health[item.url]) })); };
-  // The server every app should use right now.
+  // The default chosen in Settings (Server 1 until then). Every proxy app follows it.
+  const DEFAULT_KEY = 'ludus_default_proxy';
+  const defaultProxy = () => {
+    const list = proxyBase.all(), saved = proxyBase.normalize(storage.get(DEFAULT_KEY));
+    return list.find(item => item.url === saved) || list[0] || null;
+  };
+  // The Proxy app also keeps its server in its own settings object, so that has to agree with the default.
+  const syncAppConfig = (create = false) => {
+    const url = defaultProxy()?.url; if (!url) return;
+    try {
+      const raw = storage.get(LEGACY_PROXY_CONFIG_KEY, '');
+      if (!raw && !create) return;
+      const config = JSON.parse(raw || '{}');
+      if (config.wispUrl !== url) storage.set(LEGACY_PROXY_CONFIG_KEY, JSON.stringify({ ...config, wispUrl: url }));
+    } catch { /* unreadable settings are left alone */ }
+  };
+  // Once: forget server picks saved before there was a default setting, so everyone starts on Server 1.
+  if (!storage.get('ludus_proxy_default_v1')) { storage.remove(PIN_KEY); storage.set('ludus_proxy_default_v1', '1'); }
+  syncAppConfig();
+  // The server every app should use right now: a pick made inside an app, else the default, and another one only
+  // while those are not answering.
   const bestProxy = () => {
     const health = readHealth(), list = proxyBase.all(), pinned = proxyBase.normalize(storage.get(PIN_KEY));
     if (pinned && list.some(item => item.url === pinned) && !isDown(health, pinned)) return list.find(item => item.url === pinned);
+    const preferred = defaultProxy();
+    if (preferred && !isDown(health, preferred.url)) return preferred;
     const up = list.filter(item => !isDown(health, item.url));
     const measured = up.filter(item => health[item.url]?.ok).sort((a, b) => health[a.url].ms - health[b.url].ms);
-    return measured[0] || up[0] || list[0] || null;
+    return measured[0] || up[0] || preferred;
   };
   const markFailed = url => { const normal = proxyBase.normalize(url); if (!normal) return; const health = readHealth(); health[normal] = { ok: false, at: Date.now() }; writeHealth(health); };
   let startedWith = '';
@@ -157,6 +178,14 @@
     active: bestProxy,
     select(url) { const normal = proxyBase.normalize(url); if (!proxyBase.urls().includes(normal)) return bestProxy(); storage.set(PIN_KEY, normal); storage.set(PROXY_ACTIVE_KEY, normal); return bestProxy(); },
     unpin() { storage.remove(PIN_KEY); },
+    default: defaultProxy,
+    setDefault(url) {
+      const normal = proxyBase.normalize(url);
+      if (!proxyBase.urls().includes(normal)) return defaultProxy();
+      storage.set(DEFAULT_KEY, normal); storage.set(PROXY_ACTIVE_KEY, normal); storage.remove(PIN_KEY); syncAppConfig(true);
+      try { window.dispatchEvent(new CustomEvent('ludus:servers-changed', { detail: { type: 'proxy', servers: status() } })); } catch {}
+      return defaultProxy();
+    },
     pinned: () => proxyBase.normalize(storage.get(PIN_KEY)) || '',
     refresh, status, markFailed, probe,
     // The server this page is actually connected to (set by the page once it has decided; defaults to the best one at load).

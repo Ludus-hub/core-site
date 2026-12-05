@@ -704,8 +704,8 @@ body{
 <div id="proxy-toast" role="alert" hidden><span id="proxy-toast-text"></span><button type="button" id="proxy-toast-go"></button><button type="button" class="x" id="proxy-toast-x" aria-label="Dismiss">&times;</button></div>
 
 <!-- ── SCRAMJET + APP ────────────────────────────────────────── -->
-<script src="/ludus-servers-2.js"></script>
-<script src="/ludus-core-3.js"></script>
+<script src="/ludus-servers-3.js"></script>
+<script src="/ludus-core-4.js"></script>
 <script src="/p/scram/scramjet.all.js"></script>
 <script>
 // ╔══════════════════════════════════════════════════════════════════╗
@@ -1688,18 +1688,18 @@ function navigateActive(url, bypassIntercept = false) {
         </div>
       </html>
     `;
-
+    
     tab.url = url;
     tab.title = "Action Required";
     urlInput.value = url;
     if (!tab.frame) attachFrame(tab);
-
+    
     tab.ntpEl.classList.remove("active");
     tab.frame.frame.classList.add("active");
-
+    
     // Inject the custom page directly into the active iframe
     tab.frame.frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(interceptHtml);
-
+    
     updateNavBtns(); updateSecIcon(url); updateBmStar(); renderTabs();
     return;
   }
