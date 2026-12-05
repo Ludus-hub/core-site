@@ -13,7 +13,7 @@
   const LEGACY_PROXY_CONFIG_KEY = 'ludus_cfg';
 
   const builtInYoutube = [
-    'https://barbie-hostel-bureau-techrepublic.trycloudflare.com/resolve',
+    'https://elliott-coordination-executive-alt.trycloudflare.com/resolve',
 
   ];
   const builtInProxy = [
