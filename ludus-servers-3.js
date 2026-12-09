@@ -13,7 +13,7 @@
   const LEGACY_PROXY_CONFIG_KEY = 'ludus_cfg';
 
   const builtInYoutube = [
-    'https://elliott-coordination-executive-alt.trycloudflare.com/resolve',
+    'https://deliver-drove-cite-returning.trycloudflare.com/resolve',
 
   ];
   const builtInProxy = [
