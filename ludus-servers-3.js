@@ -13,7 +13,7 @@
   const LEGACY_PROXY_CONFIG_KEY = 'ludus_cfg';
 
   const builtInYoutube = [
-    'https://deliver-drove-cite-returning.trycloudflare.com/resolve',
+    'https://firms-compared-furniture-vote.trycloudflare.com/resolve',
 
   ];
   const builtInProxy = [
